@@ -73,6 +73,30 @@ class Apply(BaseModel):
     preview: str = Field(pattern=r"^[a-f0-9]{24}$")
 
 
+def question_flags(report: dict) -> list[str]:
+    """Preview the same exclusions used by discovery metrics, in saved question order."""
+    plan = report.get("benchmark")
+    if not plan:
+        return []
+    profile = report.get("identity") or {}
+    names = [plan["brand"], *plan.get("competitors", [])]
+    if plan["brand"].casefold() == profile.get("brand", "").casefold():
+        names.extend(profile.get("aliases", []))
+    sites = [report["domain"], *profile.get("domains", [])]
+    reasons = []
+    for question in plan["questions"]:
+        prompt = question["prompt"]
+        supplied = [name for name in names if answers.in_prompt(name, prompt)]
+        supplied.extend(site for site in sites if answers.site_in_prompt(site, prompt))
+        if question["intent"] == "other":
+            reasons.append("Question type is Other")
+        elif supplied:
+            reasons.append("Names " + ", ".join(supplied))
+        else:
+            reasons.append("")
+    return reasons
+
+
 def validate_names(profile: dict | None, questions: list[dict]):
     if not profile:
         return

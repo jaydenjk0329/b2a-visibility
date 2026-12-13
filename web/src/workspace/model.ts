@@ -84,6 +84,9 @@ export interface Answer {
   prompted: boolean;
   mentioned: boolean;
   cited: boolean | null;
+  citation_incomplete?: boolean;
+  destination?: "target" | "elsewhere" | "absent" | "unknown";
+  page_links?: string[];
   competitors: Record<string, boolean>;
   text: string;
   parts: { text: string; ref: number | null }[];
@@ -144,6 +147,7 @@ export interface Report extends Snapshot {
   research?: Research;
   interpretation?: Interpretation;
   benchmark?: Plan;
+  question_flags?: string[];
   metrics: Metrics;
   suggested_questions: TestPrompt[];
   claims?: { kind: string; quote: string; reason: string }[];

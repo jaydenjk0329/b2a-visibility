@@ -13,7 +13,14 @@ import {
 } from "lucide-react";
 import { latestRound, roundName } from "./geo";
 import { download, message, type Report, type Settings, type Update } from "./model";
-import { providerLabel, type Plan, type Provider, type TestPrompt } from "./intelligence";
+import {
+  discoveryReason,
+  questionReasons,
+  providerLabel,
+  type Plan,
+  type Provider,
+  type TestPrompt,
+} from "./intelligence";
 import { CopyButton, Modal, Notice } from "./UI";
 
 type Props = { report: Report; previous?: Report; settings: Settings; update: Update; busy: boolean };
@@ -68,6 +75,9 @@ function exportAnswers(report: Report) {
       "prompted_by_settings",
       "additional_site_links",
       "brand_settings_key",
+      "audited_url",
+      "page_link_status",
+      "matching_citations",
     ],
   ];
   for (const a of report.answers) {
@@ -106,6 +116,9 @@ function exportAnswers(report: Report) {
         .map((s) => s.url)
         .join(" | "),
       a.identity_key,
+      report.url,
+      a.destination,
+      a.page_links?.join(" | "),
     ]);
   }
   download(
@@ -128,6 +141,7 @@ function PlanEditor({ report, previous, close, update, busy }: DialogProps) {
   const ids = useRef(questions.map((_, i) => i));
   const next = useRef(questions.length);
   const names = cleanNames(peers);
+  const warnings = questions.map((q) => discoveryReason(report, brand, names, q));
   const available = choices.filter(
     (a, i) =>
       choices.findIndex((b) => same(a.prompt, b.prompt)) === i &&
@@ -247,7 +261,13 @@ function PlanEditor({ report, previous, close, update, busy }: DialogProps) {
                 maxLength={600}
                 required
                 onChange={(e) => patch(i, { prompt: e.target.value })}
+                aria-describedby={warnings[i] ? "question-reason-" + i : undefined}
               />
+              {warnings[i] && (
+                <p className="sl-small" id={"question-reason-" + i}>
+                  Excluded from discovery · {warnings[i]}
+                </p>
+              )}
               <div className="sl-grid2">
                 <label>
                   Question type
@@ -447,9 +467,10 @@ function ImportDialog({ report, close, update, busy }: DialogProps) {
   );
 }
 
-function RunDialog({ plan, settings, close, update }: DialogProps & { plan: Plan }) {
+function RunDialog({ report, plan, settings, close, update }: DialogProps & { plan: Plan }) {
   const [providers, select] = useState<Provider[]>(settings.providers.slice(0, 1));
-  const [chosen, choose] = useState(() => plan.questions.map((q) => q.intent !== "other"));
+  const reasons = questionReasons(report, plan);
+  const [chosen, choose] = useState(() => reasons.map((reason) => !reason));
   const [rounds, setRounds] = useState(1);
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -468,6 +489,7 @@ function RunDialog({ plan, settings, close, update }: DialogProps & { plan: Plan
   }, []);
   const seeds = promptsFor(plan).filter((_, i) => chosen[i]);
   const total = rounds * providers.length * seeds.length;
+  const excluded = rounds * providers.length * reasons.filter((reason, i) => reason && chosen[i]).length;
   async function run() {
     if (!total || total > 24 || submitting.current) return;
     submitting.current = true;
@@ -531,7 +553,7 @@ function RunDialog({ plan, settings, close, update }: DialogProps & { plan: Plan
                       onChange={(e) => choose(chosen.map((v, j) => (i === j ? e.target.checked : v)))}
                     />
                     <span>
-                      {q.prompt} {q.intent === "other" && <small>Excluded from discovery metrics</small>}
+                      {q.prompt} {reasons[i] && <small>Excluded from discovery · {reasons[i]}</small>}
                     </span>
                   </label>
                 ))}
@@ -554,9 +576,16 @@ function RunDialog({ plan, settings, close, update }: DialogProps & { plan: Plan
                 ) : (
                   <>
                     This will send {total} paid {total === 1 ? "request" : "requests"} to{" "}
-                    {providers.map((p) => providerLabel[p]).join(" and ")}. Only the selected question text is
-                    sent. Each request may incur multiple search charges. API replies can differ from consumer
-                    apps.
+                    {providers.map((p) => providerLabel[p]).join(" and ")}.{" "}
+                    {excluded > 0 && (
+                      <strong>
+                        {total === 1
+                          ? "This request won’t count toward discovery."
+                          : `${excluded} of ${total} requests won’t count toward discovery.`}{" "}
+                      </strong>
+                    )}
+                    Only the selected question text is sent. Each request may incur multiple search charges.
+                    API replies can differ from consumer apps.
                   </>
                 )}
               </Notice>
@@ -616,6 +645,8 @@ export function Benchmark(props: Props & { test: (seed: Seed) => void }) {
   const { report, previous, busy, test } = props;
   const [dialog, show] = useState<"plan" | "import" | "run">();
   const plan = report.benchmark;
+  const reasons = plan ? questionReasons(report, plan) : [];
+  const eligible = reasons.filter((reason) => !reason).length;
   const common = { ...props, close: () => show(undefined) };
   if (report.demo) return null;
   return (
@@ -640,6 +671,13 @@ export function Benchmark(props: Props & { test: (seed: Seed) => void }) {
       {plan ? (
         <div>
           <p className="sl-small">Tracking {[plan.brand, ...plan.competitors].join(" · ")}</p>
+          {eligible < reasons.length && (
+            <p className="sl-small">
+              {eligible > 0
+                ? `Eligible for discovery · ${eligible} of ${reasons.length} questions`
+                : "These questions are for research only. Add a neutral question to measure discovery."}
+            </p>
+          )}
           <details className="benchmark-questions" open={plan.questions.length <= 3}>
             <summary>Test individual questions</summary>
             {promptsFor(plan).map((q, i) => (
@@ -650,6 +688,7 @@ export function Benchmark(props: Props & { test: (seed: Seed) => void }) {
                     {q.segment && " · " + q.segment}
                   </span>
                   <p>{q.prompt}</p>
+                  {reasons[i] && <p className="sl-small">Excluded from discovery · {reasons[i]}</p>}
                 </div>
                 <div className="sl-actions">
                   <CopyButton value={q.prompt} />

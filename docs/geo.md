@@ -11,6 +11,8 @@ Open [GEO projects](http://127.0.0.1:4620/#geo) to create a project or pick any 
 
 You can also run explicitly approved paid searches with configured providers. An API search and a consumer assistant session are different collection methods. Creating a question set, importing answers and reviewing them never starts a paid request.
 
+**Run question set** preselects only discovery questions. Check the reason beside any unchecked question. If a buyer names your brand, an alias, a competing brand or an official site, the reply can still help you study that comparison. You can select it or an **Other** question deliberately. The confirmation counts the extra paid requests, including repeats across providers. These replies stay available under **Answers** and do not enter discovery rates.
+
 ### Check the page before collecting answers
 
 In **What can your page answer?**, select a planned buyer question. Read the price, size, material and policy checks beside the matched passages. A match shows where to look. Check the exact product, region and conditions before using a passage as support. A review or a competitor’s claim cannot establish what your page promises.
@@ -47,11 +49,16 @@ Each group has one model, collection method, provider, search setting, context a
 | --- | --- | --- |
 | Brand mentions | Replies that name the brand in prose | Eligible replies |
 | Site citations | Replies with at least one official link | Replies with known citation status |
+| Audited page links | Replies that link to the final audited URL | Replies with known page link status |
 | Recommended | Replies a reviewer marked recommended | Reviewed replies, including unclear verdicts |
 | Competitor only | Replies that mention a tracked competitor and omit the brand | Eligible replies |
 | Share of mentions | Replies that name this brand | All brand and reply pairs with a mention across tracked names |
 
 Any one brand counts at most once per reply. A neutral mention and a negative mention both count. Market share, rankings, conversions and consumer sentiment require different evidence.
+
+Open **Audited page links** to trace replies that linked to this page, other official pages only, or no official site. A returns policy can be a good answer to a returns question. Inspect it before deciding to edit the product page. Each reply counts once. An observed direct link establishes a hit. An incomplete citation list can confirm a site link while leaving the exact page unknown. Drafts have no audited URL.
+
+The comparison ignores fragments, `utm_*` parameters, `gclid`, `fbclid` and `msclkid`. It preserves the scheme, host, case of the path, trailing slash and order of other parameters, including product variants. No cited URL is opened for this comparison. Check possible redirects or equivalent variants yourself. **Answers CSV** includes the audited URL, the result and the original matching links.
 
 For an inline link, Shortlist divides words in its sentence among distinct linked URLs. The position adjustment multiplies each contribution by `exp(−i / N)` where `i` starts at zero and `N` is the number of sentences. The dashboard reports the arithmetic mean for replies with a positionable official link. A separate source list supplies no position. These estimates adapt the [original GEO study](https://arxiv.org/html/2311.09735v3#S2.SS2.SSS1). They cannot verify which source supports a claim or how a system retrieved it.
 

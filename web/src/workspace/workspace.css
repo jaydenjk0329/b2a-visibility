@@ -46,9 +46,9 @@
 .workspace button:disabled { opacity: .62; }
 .workspace details > summary { list-style: none; font-size: 14px; font-weight: 550; }
 .workspace summary::-webkit-details-marker { display: none; }
-.workspace details:not(.check-row,.diff-card,.answer-card) > summary { color: var(--sl-green); }
-.workspace details:not(.check-row,.diff-card,.answer-card) > summary::before { content: "+"; display: inline-block; width: 20px; }
-.workspace details[open]:not(.check-row,.diff-card,.answer-card) > summary::before { content: "−"; }
+.workspace details:not(.check-row,.diff-card,.answer-card,.geo-destinations) > summary { color: var(--sl-green); }
+.workspace details:not(.check-row,.diff-card,.answer-card,.geo-destinations) > summary::before { content: "+"; display: inline-block; width: 20px; }
+.workspace details[open]:not(.check-row,.diff-card,.answer-card,.geo-destinations) > summary::before { content: "−"; }
 .workspace details[open] > summary .chev { transform: rotate(180deg); }
 .workspace details > summary .chev { color: var(--sl-muted); transition: transform .16s; }
 .workspace details > p { margin-top: 10px; }
@@ -130,7 +130,7 @@
 .workspace label small { margin-left: 3px; }
 .workspace label > span { font-size: 13px; font-weight: 420; margin-top: 6px; color: var(--sl-muted); display: block; }
 .workspace label.sl-checkbox { display: flex; gap: 9px; align-items: center; }
-.workspace input[type=checkbox] { accent-color: var(--sl-green); width: 17px; height: 17px; }
+.workspace input[type=checkbox] { color-scheme: light; accent-color: var(--sl-green); width: 17px; height: 17px; }
 .workspace fieldset { min-width: 0; }
 .workspace .price-fields { grid-template-columns: 1.6fr 1fr; }
 .workspace .sl-modal {
@@ -316,7 +316,9 @@ body:has(.sl-modal[open]) { overflow: hidden; }
 .answer-card > .sl-stack { padding: 19px 24px; border-top: 1px solid var(--sl-line); font-size: 14px; gap: 16px; }
 .workspace .answer-text { white-space: pre-wrap; color: var(--sl-ink); line-height: 1.65; font-size: 15px; }
 .inline-citation { font-weight: 600; padding: 0 3px; margin: 0 2px; color: var(--sl-green); background: var(--sl-mint); border-radius: 3px; }
-.answer-sources { display: grid; gap: 8px; }
+.answer-sources { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.answer-sources a, .answer-url { min-width: 0; overflow-wrap: anywhere; }
+.answer-sources svg { flex-shrink: 0; }
 .answer-sources li { display: flex; gap: 8px; align-items: baseline; color: var(--sl-copy); font-size: 13px; }
 .answer-sources small { margin-left: auto; flex-shrink: 0; color: var(--sl-muted); font-size: 12px; }
 .variant-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 12px; align-items: end; }
@@ -716,6 +718,8 @@ body:has(.sl-modal[open]) { overflow: hidden; }
 .benchmark-picks legend { font-weight:600; font-size:14px; }
 .workspace .benchmark-picks label { display:flex; align-items:flex-start; gap:9px; margin:10px 0; font-weight:445; }
 .workspace .benchmark-picks label input { flex-shrink:0; margin-top:2px; }
+.workspace .benchmark-picks label > span { margin:0; color:var(--sl-ink); font-size:14px; min-width:0; }
+.workspace .benchmark-picks label small { display:block; margin:3px 0 0; color:var(--sl-muted); font-size:13px; }
 .workspace .benchmark-progress { width:100%; accent-color:var(--sl-green); }
 .discovery-group { display:flex; flex-direction:column; gap:14px; font-size:14px; }
 .discovery-group + .discovery-group { margin-top:5px; padding-top:20px; border-top:1px solid var(--sl-line); }

@@ -477,3 +477,32 @@
 .rank-gains>div { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:10px 0; border-bottom:1px solid var(--sl-line); font-variant-numeric:tabular-nums; font-size:14px; }
 .rank-gains b { font-weight:610; color:var(--sl-ink); }
 @media(max-width:440px){ .rank-means>div { font-size:13px; padding:11px; } }
+
+.geo-destinations { border-top:1px solid var(--sl-line); }
+.geo-destinations > summary { display:flex; align-items:center; gap:8px 14px; padding:14px 24px; flex-wrap:wrap; color:var(--sl-ink); font-size:14px; }
+.geo-destinations > summary span { display:flex; align-items:center; gap:8px; font-weight:540; }
+.geo-destinations > summary b { font-weight:590; }
+.geo-destinations > summary span:last-child { margin-left:auto; }
+.geo-destinations[open] > summary span:last-child svg { transform:rotate(90deg); }
+.geo-destination-body { padding:17px 24px 23px; border-top:1px solid var(--sl-line); }
+.geo-destination-links { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.geo-destination-links button { display:grid; gap:8px; grid-template-columns:1fr auto; align-items:center; text-align:left; border-radius:12px; background:#eff6f2; padding:14px; font-size:14px; color:var(--sl-ink); }
+.geo-destination-links button span { grid-column:1/-1; }
+.geo-destination-links button b { font-size:22px; font-weight:570; }
+.geo-destination-links button:disabled { opacity:1; background:var(--sl-shade); color:var(--sl-muted); }
+.geo-destination-links button:disabled svg { visibility:hidden; }
+.geo-destination-links button:enabled:hover { background:#dff0e7; }
+.geo-destination-urls h4 { margin:0; }
+.geo-destination-urls .sl-link { display:flex; justify-content:space-between; width:100%; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--sl-line); text-align:left; }
+.geo-destination-urls .sl-link span:first-child { word-break:break-word; overflow-wrap:anywhere; min-width:0; }
+.geo-destination-urls .sl-link span:last-child { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+@media(max-width:825px){
+  .geo-destination-links { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:550px){
+  .geo-destinations > summary, .geo-destination-body { padding:14px; }
+  .geo-destinations > summary { gap:5px 8px; }
+  .geo-destination-links button { font-size:13px; padding:11px; }
+  .geo-destinations > summary span:first-child { flex:1; }
+  .geo-destinations > summary span:last-child { font-size:0; gap:0; margin:0; }
+}

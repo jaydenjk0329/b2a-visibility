@@ -34,7 +34,22 @@ export type SourceMix = {
   roles: { role: "site" | keyof typeof roles; answers: string[] }[];
   next_url: string | null;
 };
+export type Destinations = {
+  target: string[];
+  elsewhere: string[];
+  absent: string[];
+  unknown: string[];
+  known: number;
+  other_pages: { url: string; answers: string[] }[];
+};
+export const pageGroups = {
+  target: "Audited page linked",
+  elsewhere: "Other official pages only",
+  absent: "No official site linked",
+  unknown: "Page link unknown",
+};
 export type GeoData = {
+  destinations?: Destinations | null;
   source_mix: { all: SourceMix; competing: SourceMix };
   demand_scope: string;
   key: string;
@@ -101,13 +116,30 @@ export const sourceLabel = (role: "site" | keyof typeof roles) =>
   role === "site" ? "Your site" : roles[role];
 export function sourceSummary(group: Group) {
   const { all, competing } = group.source_mix;
-  return [all, competing].map((mix, i) =>
+  const summary = [all, competing].map((mix, i) =>
     [
       i ? "Competitor only" : "All replies",
       fraction(mix.linked, mix.samples) + " with URLs",
       ...mix.roles.map((row) => sourceLabel(row.role) + " " + fraction(row.answers.length, mix.linked)),
     ].join(" · ")
   );
+  const d = group.destinations;
+  if (d) {
+    summary.push(
+      "Audited page links · " +
+        (d.known ? fraction(d.target.length, d.known) + " known" : "Unknown") +
+        " · Other official pages only " +
+        d.elsewhere.length +
+        " · No official site " +
+        d.absent.length +
+        " · Unknown " +
+        d.unknown.length
+    );
+    summary.push(
+      "Compared by normalized document URL. Fragments and common campaign tags are ignored. Redirects and page contents are unverified."
+    );
+  }
+  return summary;
 }
 export type SourceNote = { role: keyof typeof roles; note: string };
 export type GeoProps = {
@@ -266,6 +298,7 @@ export function exportGeo(
                     report.source_notes?.[s.url]?.role ?? (s.group === "community" ? "community" : "unknown")
                   ])
           ),
+          a.destination && pageGroups[a.destination],
           ...a.queries.map((query) => "Reported search · " + query),
           a.exposure &&
             "Inline site links · sentence " +

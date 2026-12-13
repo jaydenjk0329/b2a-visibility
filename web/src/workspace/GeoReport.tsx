@@ -18,6 +18,7 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react";
+import { discoveryReason, questionReasons } from "./intelligence";
 import { outcomeSummary } from "./outcomes";
 import { GeoOutcomes, OutcomeCard } from "./GeoOutcomes";
 import { GeoDemand } from "./GeoDemand";
@@ -35,6 +36,7 @@ import {
   issue,
   latestRound,
   matchedRates,
+  pageGroups,
   methods,
   pairs,
   rate,
@@ -84,6 +86,63 @@ function Metrics({ group }: { group: Group }) {
         );
       })}
     </div>
+  );
+}
+
+function Destinations({ group, report, open }: { group: Group; report: Report; open: Open }) {
+  const data = group.destinations;
+  if (!data) return null;
+  return (
+    <details className="geo-destinations">
+      <summary>
+        <span>
+          <Globe2 size={16} aria-hidden />
+          Audited page links
+        </span>
+        <b>{data.known ? fraction(data.target.length, data.known) + " known" : "Unknown"}</b>
+        <span className="sl-link">
+          Inspect links <ChevronRight size={16} />
+        </span>
+      </summary>
+      <div className="sl-stack geo-destination-body">
+        <div>
+          <h3>Which page did they cite?</h3>
+          <p className="sl-small">{report.url}</p>
+        </div>
+        <p className="sl-small">
+          A link to another page on your site can be useful for a buyer. Check which question it supports
+          before changing the product page.
+        </p>
+        <div className="geo-destination-links">
+          {(Object.keys(pageGroups) as (keyof typeof pageGroups)[]).map((k) => (
+            <button type="button" key={k} disabled={!data[k].length} onClick={() => open(data[k])}>
+              <span>{pageGroups[k]}</span>
+              <b>{data[k].length}</b>
+              <ArrowUpRight size={15} />
+            </button>
+          ))}
+        </div>
+        {data.other_pages.length > 0 && (
+          <div className="geo-destination-urls">
+            <h4>Official pages linked instead</h4>
+            {data.other_pages.map((item) => (
+              <button key={item.url} className="sl-link" onClick={() => open(item.answers)}>
+                <span>{item.url}</span>
+                <span>
+                  {item.answers.length} {item.answers.length === 1 ? "reply" : "replies"}{" "}
+                  <ArrowRight size={13} />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="sl-small">
+          Each reply counts once. A direct link takes priority. Unresolved citations stay unknown unless we
+          found this page. Comparisons ignore fragments, UTM parameters and common ad click IDs. Check
+          redirects and variant selections manually.
+        </p>
+      </div>
+    </details>
   );
 }
 
@@ -697,7 +756,10 @@ function Empty({
   test: Test;
 }) {
   const plan = report.benchmark;
-  const first = (plan?.questions ?? report.suggested_questions).find((q) => q.intent !== "other");
+  const reasons = plan ? questionReasons(report, plan) : [];
+  const first = plan
+    ? plan.questions.find((_, i) => !reasons[i])
+    : report.suggested_questions.find((q) => !discoveryReason(report, report.brand, [], q));
   const starter = first && {
     ...first,
     brand: plan?.brand || report.brand,
@@ -715,9 +777,11 @@ function Empty({
               : "Retest the same questions"}
         </h2>
         <p>
-          {recorded.length
-            ? "This round only contains questions that name a tracked brand or use the Other category. Keep those for research and test a neutral question here."
-            : "Ask an assistant in a fresh chat. Save its full answer and sources, then review whether it recommended your brand."}
+          {plan && !first
+            ? "Edit the question set and add a broad or specific question that leaves out tracked names and sites."
+            : recorded.length
+              ? "These questions name a tracked brand, competitor or site, or use the Other category. Keep them for research and test a neutral question here."
+              : "Ask an assistant in a fresh chat. Save its full answer and sources, then review whether it recommended your brand."}
         </p>
         {starter && round.id === "baseline" && (
           <div className="geo-first">
@@ -926,15 +990,26 @@ export function Geo(props: GeoProps) {
     (g) => g.key === group?.key && g.round_id === baseline.round.id
   );
   const plan = report.benchmark;
-  const next = plan?.questions.find(
-    (q) =>
-      q.intent !== "other" &&
-      !recorded.some(
-        (a) =>
-          a.prompt === q.prompt && a.intent === q.intent && a.segment === q.segment && a.brand === plan.brand
-      )
-  );
-  const seed = next && plan ? { ...next, brand: plan.brand, competitors: plan.competitors } : undefined;
+  const reasons = plan ? questionReasons(report, plan) : [];
+  const neutralQuestions = plan?.questions.filter((_, i) => !reasons[i]);
+  const next =
+    neutralQuestions?.find(
+      (q) =>
+        !recorded.some(
+          (a) =>
+            a.prompt === q.prompt &&
+            a.intent === q.intent &&
+            a.segment === q.segment &&
+            a.brand === plan?.brand
+        )
+    ) ?? neutralQuestions?.[0];
+  const seed = plan
+    ? {
+        ...(next ?? { intent: "specific" as const, segment: "", prompt: "" }),
+        brand: plan.brand,
+        competitors: plan.competitors,
+      }
+    : undefined;
   function active() {
     selectRound("");
     select("");
@@ -1018,14 +1093,7 @@ export function Geo(props: GeoProps) {
                 <button
                   className="sl-btn primary"
                   disabled={busy}
-                  onClick={() =>
-                    startAnswer(
-                      seed ??
-                        (plan?.questions[0]
-                          ? { ...plan.questions[0], brand: plan.brand, competitors: plan.competitors }
-                          : "specific")
-                    )
-                  }
+                  onClick={() => startAnswer(seed ?? "specific")}
                 >
                   <MessageSquarePlus size={16} />
                   Add answer
@@ -1058,6 +1126,7 @@ export function Geo(props: GeoProps) {
               </span>
             </div>
             <Metrics group={group} />
+            <Destinations key={group.round_id + group.key} report={report} group={group} open={view} />
           </div>
         )}
         {(report.rounds.length > 1 || group || baseline) && (

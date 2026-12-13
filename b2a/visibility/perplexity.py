@@ -51,6 +51,8 @@ def parse(response: dict, question: Question, site: str) -> dict:
                         "title": a.get("title") or "",
                     }
                 )
+            elif a.get("type") == "url_citation":
+                unresolved = True
         for match in re.finditer(r"\[(\d{1,5})\](?!\()", body):
             if any(a["start_index"] <= match.start() < a["end_index"] for a in cite):
                 continue
@@ -78,8 +80,11 @@ def parse(response: dict, question: Question, site: str) -> dict:
     engine = "Perplexity · " + str(response.get("model") or "Agent fast")[:82]
     result = observe(question, site, text, engine, annotations=annotations, queries=queries, live=True)
     result["provider"] = "perplexity"
-    if unresolved and not result["cited"]:
-        result["cited"] = None
+    if unresolved:
+        result["citation_incomplete"] = True
+        result["exposure"] = None
+        if not result["cited"]:
+            result["cited"] = None
     return result
 
 

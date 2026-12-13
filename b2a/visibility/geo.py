@@ -12,6 +12,7 @@ import json
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -80,6 +81,56 @@ def counts(rows: list[dict]) -> dict:
         "inline": len(inline),
         "word_share": average("word_share"),
         "weighted_share": average("weighted_share"),
+    }
+
+
+def _document(url: str) -> tuple:
+    """Compare normalized document URLs. Preserve the exact path and variant query."""
+    parts = urlsplit(url)
+    keep = []
+    for token in parts.query.split("&"):
+        name = token.partition("=")[0].casefold()
+        if token and not name.startswith("utm_") and name not in {"gclid", "fbclid", "msclkid"}:
+            keep.append(token)
+    return parts.scheme, parts.netloc, parts.path, tuple(keep)
+
+
+def destinations(rows: list[dict], url: str) -> list[dict]:
+    """An observed target link settles a hit even if other citations are unresolved."""
+    if not url:
+        return rows
+    target = _document(url)
+    annotated = []
+    for a in rows:
+        matching = [s["url"] for s in a["sources"] if _document(s["url"]) == target]
+        if matching:
+            destination = "target"
+        elif a["cited"] is None or a.get("citation_incomplete"):
+            destination = "unknown"
+        else:
+            destination = "elsewhere" if a["cited"] else "absent"
+        annotated.append({**a, "destination": destination, "page_links": matching})
+    return annotated
+
+
+def page_links(rows: list[dict]) -> dict | None:
+    if not rows or "destination" not in rows[0]:
+        return None
+    groups = {k: [] for k in ("target", "elsewhere", "absent", "unknown")}
+    other = defaultdict(list)
+    for row in rows:
+        kind = row["destination"]
+        groups[kind].append(row["id"])
+        if kind == "elsewhere":
+            for s in row["sources"]:
+                if s["group"] == "site":
+                    other[s["url"]].append(row["id"])
+    return {
+        **groups,
+        "known": len(rows) - len(groups["unknown"]),
+        "other_pages": [
+            {"url": u, "answers": ids} for u, ids in sorted(other.items(), key=lambda v: (-len(v[1]), v[0]))
+        ],
     }
 
 
@@ -158,6 +209,7 @@ def breakdown(rows: list[dict], notes: dict | None = None) -> dict:
     missed = [a for a in rows if not a["mentioned"] and any(a["competitors"].values())]
     return {
         "totals": counts(rows),
+        "destinations": page_links(rows),
         "questions": detail,
         "hosts": hosts,
         "source_mix": {"all": source_mix(rows, notes or {}), "competing": source_mix(missed, notes or {})},

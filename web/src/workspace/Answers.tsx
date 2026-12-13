@@ -12,9 +12,9 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { latestRound, roundName, searchLabel, type SearchSetting } from "./geo";
+import { latestRound, pageGroups, roundName, searchLabel, type SearchSetting } from "./geo";
 import { Benchmark, type Seed } from "./Benchmark";
-import { providerLabel, type Provider } from "./intelligence";
+import { discoveryReason, providerLabel, type Provider } from "./intelligence";
 import { Grade, Observations, PreviousAnswers, ReviewButton } from "./Observations";
 import { CopyButton, Modal, Notice, SourceLinks, StatusPill } from "./UI";
 import { dateText, message, type Answer, type Report, type Settings, type Update } from "./model";
@@ -122,7 +122,7 @@ export function AddAnswer({
       setError(message(e));
     }
   }
-  const primed = !!brand.trim() && prompt.toLowerCase().includes(brand.trim().toLowerCase());
+  const reason = discoveryReason(report, brand, competitors.split(","), { prompt, intent });
   return (
     <Modal title="Add an answer" close={close} busy={busy} wide>
       <form className="sl-stack" onSubmit={submit}>
@@ -205,6 +205,7 @@ export function AddAnswer({
             </div>
             <textarea
               id="answer-prompt"
+              aria-describedby={reason ? "answer-discovery-reason" : undefined}
               value={prompt}
               rows={3}
               minLength={5}
@@ -217,9 +218,9 @@ export function AddAnswer({
               }
               onChange={(e) => setPrompts({ ...prompts, [intent]: e.target.value })}
             />
-            {primed && (
-              <p className="sl-small">
-                This question may name your brand. Remove the name to test unprompted discovery.
+            {reason && (
+              <p className="sl-small" id="answer-discovery-reason">
+                Excluded from discovery · {reason}. You can still save this reply for research.
               </p>
             )}
           </div>
@@ -352,6 +353,10 @@ export function AddAnswer({
 }
 
 export function AnswerEvidence({ answer: a, demo }: { answer: Answer; demo: boolean }) {
+  function sourceText(s: Answer["sources"][number]) {
+    const destination = s.url.replace(/^https?:\/\//, "");
+    return s.title && s.title !== s.domain && s.title !== s.url ? s.title + " · " + destination : destination;
+  }
   return (
     <>
       <p className="answer-text">
@@ -409,14 +414,19 @@ export function AnswerEvidence({ answer: a, demo }: { answer: Answer; demo: bool
             <li key={s.url}>
               <span>[{i + 1}]</span>
               {demo ? (
-                <span>{s.title}</span>
+                <span className="answer-url">{sourceText(s)}</span>
               ) : (
                 <a href={s.url} title={s.url} rel="noopener noreferrer" target="_blank">
-                  {s.title}
-                  {s.title !== s.domain ? " · " + s.domain : ""} <ArrowUpRight size={14} />
+                  <span className="answer-url">{sourceText(s)}</span> <ArrowUpRight size={14} />
                 </a>
               )}
-              <small>{s.declared ? "Additional official site" : sourceGroup[s.group]}</small>
+              <small>
+                {a.page_links?.includes(s.url)
+                  ? "Audited page"
+                  : s.declared
+                    ? "Additional official site"
+                    : sourceGroup[s.group]}
+              </small>
             </li>
           ))}
         </ol>
@@ -463,7 +473,13 @@ export function AnswerResult({ answer: a }: { answer: Answer }) {
       />
       <StatusPill
         status={a.cited ? "pass" : "unknown"}
-        text={a.cited === null ? "Link unknown" : a.cited ? "Site cited" : "Site not cited"}
+        text={
+          a.cited === null
+            ? "Link unknown"
+            : a.cited
+              ? "Site cited" + (a.destination ? " · " + pageGroups[a.destination] : "")
+              : "Site not cited"
+        }
       />
       {!!a.primed_competitors?.length && <StatusPill status="partial" text="Competitor in question" />}
       {a.prompted && <StatusPill status="partial" text="Brand or site in question" />}

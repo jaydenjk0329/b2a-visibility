@@ -1488,3 +1488,132 @@ def test_geo_name_and_wording_example_is_read_only(page):
         assert dlg.evaluate("el=>el.scrollWidth<=el.clientWidth")
     pg.keyboard.press("Escape")
     expect(pg.locator("dialog[open]")).to_have_count(1)
+
+
+def test_geo_page_links_distinguish_the_audited_page_from_a_policy(page):
+    pg = page
+    link(pg, "View GEO example").click()
+    panel = pg.locator(".geo-destinations")
+    expect(panel.locator("summary")).to_contain_text("2/6 known")
+    panel.locator("summary").click()
+    expect(panel.locator(".geo-destination-links b")).to_have_text(["2", "1", "3", "0"])
+    for width in (320, 390, 475, 659, 840, 1000, 1440):
+        pg.set_viewport_size({"width": width, "height": 820})
+        no_overflow(pg)
+        assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    panel.locator(".geo-destination-urls button").first.click()
+    dlg = pg.locator("dialog[open]").last
+    expect(dlg).to_contain_text("Other official pages only")
+    expect(dlg).to_contain_text("fieldwork.example/returns")
+    pg.keyboard.press("Escape")
+    panel.locator(".geo-destination-links button").first.click()
+    expect(dlg).to_contain_text("Audited page linked")
+    pg.keyboard.press("Escape")
+    with pg.expect_download() as file:
+        button(pg, "Export GEO").click()
+    data = file.value.path().read_text()
+    assert "Audited page links · 2/6 known" in data and "Other official pages only 1" in data
+
+
+def test_geo_unknown_and_campaign_links_survive_export(page):
+    pg = page
+    start_geo(pg)
+    add_geo_reply(pg, "Grove is good for short trips.")
+    panel = pg.locator(".geo-destinations")
+    expect(panel.locator("summary")).to_contain_text("Unknown")
+    with pg.expect_download() as summary:
+        button(pg, "Export GEO").click()
+    assert "Audited page links · Unknown" in summary.value.path().read_text()
+    pg.locator(".geo-q").first.click()
+    button(pg, "Repeat question").click()
+    dialog = pg.locator("dialog[open]").last
+    dialog.get_by_label("Answer", exact=True).fill(
+        "Cypress is good too. https://shop.example/bag?utm_source=chatgpt"
+    )
+    button(dialog, "Save answer").click()
+    expect(panel.locator("summary")).to_contain_text("1/1 known")
+    panel.locator("summary").click()
+    expect(panel.locator(".geo-destination-links b")).to_have_text(["1", "0", "0", "1"])
+    tab(pg, "Answers")
+    with pg.expect_download() as file:
+        button(pg, "Answers CSV").click()
+    import csv
+
+    rows = list(csv.DictReader(file.value.path().read_text(encoding="utf-8-sig").splitlines()))
+    assert [r["page_link_status"] for r in rows] == ["target", "unknown"]
+    assert rows[0]["matching_citations"] == "https://shop.example/bag?utm_source=chatgpt"
+
+
+def test_preview_discovery_before_paid_requests_and_skip_ineligible_starters(page, monkeypatch):
+    from b2a.visibility import answers
+
+    pg = page
+    root = pg.url.split("#")[0]
+    audits = root + "api/visibility/audits"
+    monkeypatch.setenv("OPENAI_API_KEY", "fake")
+    calls = []
+
+    def unexpected(*args):
+        calls.append(args)
+        raise answers.SearchUnavailable("Unexpected paid call")
+
+    monkeypatch.setattr(answers, "live_answer", unexpected)
+    r = pg.request.post(audits, data={"url": "https://shop.example/bag", "category": "commuter bags"}).json()
+    path = audits + "/" + r["id"]
+    prompts = [
+        "Which Cypress bags have a warranty?",
+        "Which alternatives to Grove are worth it?",
+        "What’s sold at store.shop.example?",
+        "What are the alternatives to C+ Bags?",
+        "What bags fit a large laptop?",
+        "Where can I research a commuter bag?",
+    ]
+    plan = {
+        "brand": "Cypress",
+        "competitors": ["Grove", "Arc"],
+        "questions": [
+            {"prompt": q, "intent": "other" if i == 4 else "specific"} for i, q in enumerate(prompts)
+        ],
+    }
+    assert pg.request.put(path + "/benchmark", data=plan).ok
+    profile = {"brand": "Cypress", "aliases": ["C+ Bags"]}
+    preview = pg.request.post(path + "/identity/preview", data=profile).json()
+    assert pg.request.put(path + "/identity", data={"profile": profile, "preview": preview["preview"]}).ok
+    pg.reload()
+    expect(pg.get_by_role("heading", name="Recent audits")).to_be_visible()
+    pg.goto(f"{root}#audit={r['id']}&tab=geo")
+    expect(pg.locator(".geo-first")).to_contain_text(prompts[5])
+    expect(pg.locator(".benchmark-card")).to_contain_text("Eligible for discovery · 1 of 6 questions")
+    dialog = pg.get_by_role("dialog")
+    button(pg, "Add answer").click()
+    expect(dialog.get_by_label("Exact question")).to_have_value(prompts[5])
+    expect(dialog).not_to_contain_text("Excluded from discovery")
+    for i, name in enumerate(["Cypress", "Grove", "shop.example", "C+ Bags"]):
+        dialog.get_by_label("Exact question").fill(prompts[i])
+        expect(dialog).to_contain_text("Excluded from discovery · Names " + name)
+    dialog.get_by_label("Exact question").fill(
+        "What bags can I research at not-shop.example or shop.example.org?"
+    )
+    expect(dialog).not_to_contain_text("Excluded from discovery")
+    button(dialog, "Cancel").click()
+    button(pg, "Edit questions").click()
+    expect(dialog.locator(".question-edit").first).to_contain_text("Excluded from discovery · Names Cypress")
+    dialog.get_by_label("Question 1", exact=True).fill("Which commuter bags come with a warranty?")
+    expect(dialog.locator(".question-edit").first).not_to_contain_text("Excluded from discovery")
+    button(dialog, "Cancel").click()
+    pg.set_viewport_size({"width": 360, "height": 730})
+    button(pg, "Run question set").click()
+    picks = dialog.get_by_role("group", name="Questions").get_by_role("checkbox")
+    expect(picks).to_have_count(6)
+    for i in range(5):
+        expect(picks.nth(i)).not_to_be_checked()
+    expect(picks.nth(5)).to_be_checked()
+    expect(button(dialog, "Run 1 paid search")).to_be_enabled()
+    picks.nth(2).check()
+    expect(button(dialog, "Run 2 paid searches")).to_be_enabled()
+    expect(dialog).to_contain_text("1 of 2 requests won’t count toward discovery")
+    dialog.get_by_label("Repetitions per question").select_option("3")
+    expect(dialog).to_contain_text("3 of 6 requests won’t count toward discovery")
+    no_overflow(pg)
+    button(dialog, "Cancel").click()
+    assert not calls and not pg.request.get(path).json()["answers"]

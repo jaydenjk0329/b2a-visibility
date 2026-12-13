@@ -56,6 +56,37 @@ export interface Plan {
   competitors: string[];
   questions: TestPrompt[];
 }
+// Unsaved edits stay in the browser. Saved plans get the server's assessment
+// with the same name and site matching used when scoring a collected reply.
+export function discoveryReason(
+  report: Report,
+  brand: string,
+  peers: string[],
+  { prompt, intent }: Pick<TestPrompt, "prompt" | "intent">
+): string {
+  if (intent === "other") return "Question type is Other";
+  const rules = report.identity;
+  const aliases = rules && rules.brand.toLowerCase() === brand.trim().toLowerCase() ? rules.aliases : [];
+  function supplied(raw: string, site = false) {
+    const value = raw.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!value) return false;
+    const word = "[\\p{L}\\p{N}_]";
+    const start = site ? "(?:^|[^\\p{L}\\p{N}_-])" : "(?:^|[^\\p{L}\\p{N}_])";
+    const end = site ? "(?![\\p{L}\\p{N}_-]|\\." + word + ")" : "(?!" + word + ")";
+    return new RegExp(start + value + end, "iu").test(prompt);
+  }
+  const names = [brand, ...peers, ...aliases].map((n) => n.trim()).filter((n) => supplied(n));
+  const sites = [report.domain, ...(rules?.domains ?? [])].filter((site) => supplied(site, true));
+  const suppliedTerms = [...names, ...sites];
+  return suppliedTerms.length ? "Names " + suppliedTerms.join(", ") : "";
+}
+
+export function questionReasons(report: Report, plan: Plan): string[] {
+  return plan.questions.map(
+    (q, i) => report.question_flags?.[i] ?? discoveryReason(report, plan.brand, plan.competitors, q)
+  );
+}
+
 export interface Metrics {
   excluded: number;
   overlap?: {

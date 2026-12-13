@@ -464,7 +464,11 @@ def test_identity_reversible_rule_fixture_and_precise_citations(client):
         "sources": [],
     }
     original = client.post(path + "/answers", json=sample).json()
+    raw_answers = storage.get(original["id"])["answers"]
     row = original["answers"][0]
+    assert "destination" not in raw_answers[0] and "page_links" not in raw_answers[0]
+    assert raw_answers == [{k: v for k, v in row.items() if k not in {"destination", "page_links"}}]
+    assert row["destination"] == "absent" and row["page_links"] == []
     assert row["cited"] is False and not row["mentioned"] and row["exposure"] is None
     rev = original["metrics"]["groups"][0]["key"]
     preview = identity_preview(client, path, profile)
@@ -477,7 +481,8 @@ def test_identity_reversible_rule_fixture_and_precise_citations(client):
     assert new["sources"][0]["declared"] and new["exposure"]["positions"] == [1]
     assert changed["metrics"]["groups"][0]["key"] != rev
     assert changed["summary"] == original["summary"]
-    assert storage.get(original["id"])["answers"] == original["answers"]
+    assert new["destination"] == "elsewhere" and new["page_links"] == []
+    assert storage.get(original["id"])["answers"] == raw_answers
     assert (
         client.put(path + "/sources", json={"url": new["sources"][0]["url"], "role": "editorial"}).status_code
         == 422
@@ -613,3 +618,44 @@ def test_source_mix_tracks_unique_replies_manual_credit_and_unclassified_urls(cl
         "site": [c["id"]],
     }
     assert response["metrics"]["groups"][0]["totals"] == result["metrics"]["groups"][0]["totals"]
+
+
+def test_saved_question_preview_follows_scoring_and_recomputes_with_identity(client):
+    path = setup(client, True)
+    assert client.get(path).json()["question_flags"] == []
+    questions = [
+        {"intent": "specific", "prompt": prompt}
+        for prompt in [
+            "Is Greenleaf a safe alternative to Sunleaflet?",
+            "Are there reviews for SUNLEAF?",
+            "Are there any current alternatives to MESA?",
+            "What can I buy on store.sunleaf.example/bag?",
+            "Who makes Leaf+ bags?",
+            "What can I buy at store.cedarshop.ca?",
+            "Are there any posts on not-cedarshop.ca or cedarshop.ca.au?",
+            "Do Sun Leaf and Grove have comparable bags?",
+        ]
+    ] + [{"intent": "other", "prompt": "What should I ask a shop owner?"}]
+    plan = {"brand": "Sunleaf", "competitors": ["Mesa", "Grove"], "questions": questions}
+    r = client.put(path + "/benchmark", json=plan)
+    assert r.status_code == 200, r.text
+    before = r.json()["question_flags"]
+    assert before[0] == before[4] == before[5] == before[6] == ""
+    assert before[-1] == "Question type is Other"
+    after = apply_rules(
+        client, path, {"brand": "sunleaf", "aliases": ["Sun Leaf", "Leaf+"], "domains": ["cedarshop.ca"]}
+    )
+    reasons = after["question_flags"]
+    assert reasons[1] == "Names Sunleaf" and reasons[2] == "Names Mesa"
+    assert "sunleaf.example" in reasons[3]
+    assert reasons[4:8] == ["Names Leaf+", "Names cedarshop.ca", "", "Names Grove, Sun Leaf"]
+    assert client.get(path).json()["question_flags"] == reasons
+    rows = [{**BASELINE, **q} for q in questions]
+    actual = client.post(path + "/import", json={"answers": rows}).json()
+    assert actual["metrics"]["excluded"] == sum(bool(message) for message in reasons) == 7
+    eligible = {q["prompt"] for q in actual["metrics"]["groups"][0]["questions"]}
+    assert eligible == {q["prompt"] for q, reason in zip(questions, reasons) if not reason}
+    # Alternate spellings are brand-specific. All official sites belong to the audit.
+    changed = client.put(path + "/benchmark", json={**plan, "brand": "Another"}).json()
+    assert changed["question_flags"][4:6] == ["", "Names cedarshop.ca"]
+    assert apply_rules(client, path, {"brand": "sunleaf"})["question_flags"][5] == ""

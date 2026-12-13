@@ -43,7 +43,9 @@ def _capacity():
 
 
 def _present(report):
-    projected = identity.project(report["answers"], report.get("identity"))
+    projected = geo.destinations(
+        identity.project(report["answers"], report.get("identity")), report.get("url", "")
+    )
     return {
         **report,
         "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
@@ -58,6 +60,7 @@ def _present(report):
                 [a["id"] for a in report["answers"]],
             ]
         ),
+        "question_flags": identity.question_flags(report),
         "suggested_questions": benchmark.suggestions(report),
     }
 
