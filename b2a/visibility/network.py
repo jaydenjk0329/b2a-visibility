@@ -18,6 +18,8 @@ import certifi
 import tldextract
 import urllib3
 
+from . import assets
+
 _extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
 USER_AGENT = "ShortlistAudit/1.0 (+https://github.com/jaydenjk0329/b2a-visibility)"
 MAX_PAGE = 3_000_000
@@ -126,6 +128,7 @@ class Page:
     body: bytes
     content_type: str = "text/html"
     robots_headers: tuple[str, ...] = ()
+    cache_control: str = ""
 
     @property
     def text(self) -> str:
@@ -197,6 +200,7 @@ def _get(url: str, deadline: float, limit: int) -> tuple[Page, str]:
                         bytes(data),
                         headers.get("Content-Type", ""),
                         tuple(headers.getlist("X-Robots-Tag")),
+                        headers.get("Cache-Control", ""),
                     ), headers.get("Location", "")
         except (OSError, urllib3.exceptions.HTTPError):
             continue
@@ -241,6 +245,7 @@ class Render:
     script_errors: int = 0
     narrow_overflow: int | None = None
     responsive_meta: bool | None = None
+    assets: tuple[dict, ...] = ()
 
 
 def isolated_browser(pw):
@@ -289,6 +294,7 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
             tab = context.new_page()
             deadline = time.monotonic() + 6
             resources, served, skipped = 0, False, 0
+            observed_assets = {}
             frozen = False
             errors = 0
 
@@ -328,6 +334,10 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
                             allowed=allowed,
                         )
                         if asset.status == 200:
+                            if request.resource_type in {"script", "stylesheet"}:
+                                observed_assets[request.url] = assets.observe(
+                                    request.url, request.resource_type, asset.body, asset.cache_control
+                                )
                             route.fulfill(
                                 body=asset.body, content_type=asset.content_type or "application/octet-stream"
                             )
@@ -392,6 +402,7 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
                 script_errors=page_errors,
                 narrow_overflow=overflow,
                 responsive_meta=viewport,
+                assets=tuple(observed_assets.values()),
             )
     except Exception:
         return Render(note="Browser comparison unavailable. The audit used the initial HTML.")

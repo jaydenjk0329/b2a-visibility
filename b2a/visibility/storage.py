@@ -7,6 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import assets
 from .audit import Brief
 
 DATABASE = Path(__file__).resolve().parents[2] / "runs" / "visibility.sqlite3"
@@ -57,6 +58,8 @@ def save(report: dict):
                 # Preserve the previous live baseline when publishing a draft
                 # or continuing work from an older revision of the same page.
                 report["previous_live_id"] = previous[0]
+            if previous and brief.url and report.get("assets"):
+                assets.compare(report, _get(conn, previous[0]))
         conn.execute(
             "INSERT INTO audits VALUES (?,?,?,?,?)",
             (report["id"], key, report["created_at"], json.dumps(_row(report)), json.dumps(report)),

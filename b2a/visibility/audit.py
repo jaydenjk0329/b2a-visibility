@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import buyer, checks, context, network, publisher, research
+from . import assets, buyer, checks, context, network, publisher, research
 from .extract import Content, clean, extract, link
 from .network import Page, ReadError, Render, domain, normalize_url
 from .robots import SCORED, Policy, policy
@@ -347,6 +347,12 @@ def analyze(
     if page and not warning and not data.get("description"):
         # A small, editable excerpt for trying revised copy when no description was published.
         data["excerpt"] = text[:1800]
+    editorial = (
+        publisher.evidence(snapshot, url, claims, rendered) if not (warning or language_warning) else []
+    )
+    samples = list(rendered.assets) if page and rendered and not warning else []
+    if samples:
+        editorial.append(assets.evidence(samples))
     return {
         "id": uuid4().hex,
         "method": 4,
@@ -354,9 +360,8 @@ def analyze(
         "suggestions": research.suggestions(url, raw.links + (shown.links if shown else []))
         if not warning
         else [],
-        "publisher": publisher.evidence(snapshot, url, claims, rendered)
-        if not (warning or language_warning)
-        else [],
+        "publisher": editorial,
+        "assets": samples,
         "passages": research.passages(text, brief.prompt) if not (warning or language_warning) else [],
         "created_at": datetime.now(UTC).isoformat(),
         "brief": brief.model_dump(),
