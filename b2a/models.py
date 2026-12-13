@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import time
 from functools import lru_cache
 
@@ -13,22 +12,13 @@ load_dotenv()
 
 
 def _anthropic_key() -> bool:
-    # Local convenience: read the key from the macOS Keychain if it isn't in the env. Never printed.
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        try:
-            k = subprocess.run(["security", "find-generic-password", "-s", "anthropic-api-key", "-w"],
-                               capture_output=True, text=True, timeout=5).stdout.strip()
-            if k:
-                os.environ["ANTHROPIC_API_KEY"] = k
-        except Exception:
-            pass
+    # Use only the credentials explicitly configured for this installation.
     return bool(os.getenv("ANTHROPIC_API_KEY"))
 
 
 @lru_cache
 def brain():
     """The deep agent and its sub-agents."""
-    _anthropic_key()
     from langchain_anthropic import ChatAnthropic
     # The director rebuilds itself when it casts mid-run (new customer subagents -> new system prompt and tools), which
     # invalidates the thinking blocks already in its history: drop them instead of failing the request with a 400.
@@ -40,7 +30,6 @@ def brain():
 @lru_cache
 def fast():
     """Cheap model for persona work."""
-    _anthropic_key()
     from langchain_anthropic import ChatAnthropic
     return ChatAnthropic(model=(os.getenv("FAST_MODEL") or "claude-haiku-5-5"), max_tokens=4096, timeout=60, max_retries=2)
 

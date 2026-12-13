@@ -230,7 +230,7 @@ def test_customer_checks_and_fake_store(tmp_path, monkeypatch):
     from evals.fixtures import STORE_URL, store
     from evals.harness import FakeBrowser
 
-    monkeypatch.setattr(customer, "BrowserSession", lambda: FakeBrowser(store(48), STORE_URL))
+    monkeypatch.setattr(customer, "BrowserSession", lambda home: FakeBrowser(store(48), home))
     p = {"id": "p1", "name": "Dana", "age": 31, "occupation": "nurse", "archetype": "function-first", "segment": "x", "share": 1,
          "goal": "a tote", "budget": "$60", "voice": "direct", "model": "Claude", "memory": ""}
     host = customer._OneCustomer(p, STORE_URL, "", "", tmp_path, lambda cid, s: None, 10, "")

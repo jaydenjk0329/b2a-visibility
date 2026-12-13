@@ -1,12 +1,11 @@
 // The PDF report. The server opens #print=<id> in its own browser and saves it with page.pdf(), so this page is laid
 // out for paper: light, letter width, page breaks between sections.
 import { useEffect, useState } from "react";
-import { marked } from "marked";
+import { safeReport } from "./markdown";
 import { Avatar } from "./Avatar";
 import { C } from "./theme";
 import type { Sim } from "./Simulate";
 import { outcome } from "./SiteMap";
-import { pretty } from "./pretty";
 
 export function PrintReport({ id }: { id: string }) {
   const [sim, setSim] = useState<Sim | null>(null);
@@ -24,21 +23,23 @@ export function PrintReport({ id }: { id: string }) {
   const steps = (pid: string) => sim.live[pid] ?? [];
   const explored = people.filter((p) => steps(p.id).length > 1 || steps(p.id).some((x) => x.cart) || outcome(sim, p.id) === "bought").length;
   const acted = people.filter((p) => steps(p.id).some((x) => x.cart) || outcome(sim, p.id) === "bought").length;
-  const funnel = [["Landed on the site", people.length], ["Kept looking past the first screen", explored], ["Added to cart (or clicked buy)", acted], ["Converted", bought]] as const;
+  const funnel = [["Landed on the site", people.length], ["Kept looking past the first screen", explored], ["Showed purchase intent", acted], ["Would buy", bought]] as const;
 
   return (
     <div id="print-ready" className="print-doc mx-auto max-w-[780px] bg-[#ffffff] px-10 py-10 text-[#101828]">
       <div className="flex items-center justify-between border-b border-[#e4e7ec] pb-4">
-        <div className="flex items-center gap-2"><img src="/icon.svg" alt="" className="h-7 w-7" /><b>Will Agents Buy?</b><span className="text-[#667085]">· customer test report</span></div>
+        <div className="flex items-center gap-2"><img src="/icon.svg" alt="" className="h-7 w-7" /><b>Shortlist</b><span className="text-[#667085]">· customer test report</span></div>
         <span className="text-[12px] text-[#667085]">{date}</span>
       </div>
 
       <h1 className="mt-6 text-[28px] font-bold leading-tight tracking-tight">{name}</h1>
       <div className="mt-1 break-all text-[13px] text-[#667085]">{/\/api\/product\//.test(sim.input.url) ? "Amazon listing, rebuilt from the public Amazon Reviews 2023 dataset" : sim.input.url}{sim.input.context ? ` · change tested: ${sim.input.context}` : ""}{sim.round ? ` · round ${sim.round + 1}` : ""}</div>
 
+      {sim.input.buyer_prompt && <p className="mt-2 text-[13px]">Buyer request · {sim.input.buyer_prompt}</p>}
+      <p className="mt-2 text-[12px] text-[#475467]">These are simulated decisions. Public visits stop before checkout.</p>
       <div className="mt-6 grid grid-cols-4 gap-3">
         {[["Simulated conversion", pct(bought, people.length), `${bought} of ${people.length} panelists`],
-          ["AI agent checkout", pct(agentsOk, agents.length), `${agentsOk} of ${agents.length} agents`],
+          ["Agent intent", pct(agentsOk, agents.length), `${agentsOk} of ${agents.length} agents`],
           ["Sessions", String(Object.keys(sim.live).length), "on the real site"],
           ["Top blocker", sim.actions?.[0] ? `${sim.actions[0].who.length} hit it` : "–", "see recommendation 1"]].map(([l, v, s]) => (
           <div key={l} className="rounded-lg border border-[#e4e7ec] p-3"><div className="text-[11px] text-[#667085]">{l}</div><div className="text-[24px] font-bold">{v}</div><div className="text-[11px] text-[#667085]">{s}</div></div>
@@ -77,7 +78,7 @@ export function PrintReport({ id }: { id: string }) {
               <td className="py-2 pr-2"><Avatar seed={p.avatar.seed} archetype={p.archetype} model={p.model} age={p.age} size={30} feeling={d.feeling} /></td>
               <td className="py-2"><b>{p.name}</b><div className="text-[11px] text-[#667085]">{p.kind === "agent" ? "AI shopping agent" : `${p.age} · ${p.archetype}`}</div></td>
               <td className="py-2">{p.model}</td>
-              <td className="py-2 font-semibold" style={{ color: o === "bought" ? C.win : o === "maybe" ? C.mid : C.loss }}>{o === "bought" ? "Bought" : o === "maybe" ? "Maybe later" : "Left"}</td>
+              <td className="py-2 font-semibold" style={{ color: o === "bought" ? C.win : o === "maybe" ? C.mid : C.loss }}>{o === "bought" ? "Would buy" : o === "maybe" ? "Maybe later" : "Left"}</td>
               <td className="py-2">{d.rating}/5</td>
               <td className="py-2 text-[#475467]">{o === "bought" ? `“${d.quote}”` : d.missing}</td>
             </tr>
@@ -92,7 +93,7 @@ export function PrintReport({ id }: { id: string }) {
 
       {sim.report && <>
         <h2 className="mt-8 break-before-page text-[17px] font-bold">Analyst report</h2>
-        <article className="report print-report mt-2" dangerouslySetInnerHTML={{ __html: marked.parse(pretty(sim.report), { async: false }) as string }} />
+        <article className="report print-report mt-2" dangerouslySetInnerHTML={{ __html: safeReport(sim.report) }} />
       </>}
 
       <p className="mt-10 border-t border-[#e4e7ec] pt-3 text-[11px] text-[#667085]">Simulated customers browsing the real website: a fast first pass before testing with real people. Personas played by {[...new Set(sim.personas.map((p) => p.model).filter(Boolean))].join(", ")}.</p>

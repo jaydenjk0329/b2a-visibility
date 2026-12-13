@@ -31,7 +31,7 @@ def normalize_cast(personas: list[dict], default_model: str = "") -> list[dict]:
         agent = p.get("kind") == "agent"
         for k, lim in TEXT_LIMITS.items():
             if k in p or not agent:
-                p[k] = _clean(p.get(k), lim)
+                p[k] = _clean(p.get(k), 500 if agent and k == "goal" else lim)
         if not agent:
             p["name"] = p["name"] or "Customer"
             p["occupation"] = p["occupation"] or "shopper"
@@ -45,7 +45,7 @@ def normalize_cast(personas: list[dict], default_model: str = "") -> list[dict]:
             except (TypeError, ValueError):
                 p["age"] = 30
         pid = str(p.get("id") or "")
-        if not pid or pid in seen:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", pid) or pid in seen:
             while f"p{n}" in used or f"p{n}" in seen:
                 n += 1
             pid = f"p{n}"

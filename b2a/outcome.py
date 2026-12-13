@@ -25,7 +25,10 @@ ORDER_DONE = re.compile(r"order (placed|confirmed|complete|received)|thank you f
 
 def order_possible(url: str) -> bool:
     """Can a test customer actually place an order here? Only on our own generated store (no payment step)."""
-    return "/api/products/" in (url or "")
+    return bool(re.fullmatch(
+        r"http://(?:127\.0\.0\.1|localhost):4620/api/products/[a-zA-Z0-9_-]+/(?:details|cart|checkout|order)?(?:\?add=1)?",
+        url or "",
+    ))
 
 
 def order_confirmed(text: str, can_order: bool) -> bool:

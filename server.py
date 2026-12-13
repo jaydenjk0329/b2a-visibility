@@ -3,17 +3,45 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from b2a import agent, personas, scan as scanner, sim
 from b2a.models import shoppers
 from b2a.presets import PRESETS
 
-app = FastAPI(title="b2a")
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:4621", "http://127.0.0.1:4621"], allow_methods=["*"], allow_headers=["*"])
+app = FastAPI(title="Shortlist")
+DEV_ORIGINS = ("http://localhost:4621", "http://127.0.0.1:4621")
+
+
+@app.middleware("http")
+async def private_workspace(request: Request, call_next):
+    # Browsers can send some cross-origin form requests even when CORS hides
+    # the response. Don't let another page mutate data or start a paid job.
+    origin = request.headers.get("origin")
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and origin:
+        if origin not in DEV_ORIGINS and origin != f"{request.url.scheme}://{request.url.netloc}":
+            return JSONResponse({"detail": "Open Shortlist locally to make changes."}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.add_middleware(CORSMiddleware, allow_origins=DEV_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
 
 from b2a.product_page import router as product_router  # description mode: browsable pages for products without a website
 app.include_router(product_router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "app": "shortlist"}
 
 
 class Start(BaseModel):
@@ -76,10 +104,29 @@ def lessons():
 
 
 # ---------- customer simulation (personas browse the real product) ----------
+from fastapi.responses import FileResponse
+from pathlib import Path
+from b2a.visibility import storage as audits
+from b2a.visibility.api import router as visibility_router
+from b2a.visibility.network import InvalidURL, normalize_url
 from fastapi.staticfiles import StaticFiles
 
+app.include_router(visibility_router)
 sim.SIMS.mkdir(parents=True, exist_ok=True)
-app.mount("/api/shots", StaticFiles(directory=str(sim.SIMS)), name="shots")
+
+
+@app.get("/api/shots/{sim_id}/shots/{shot:path}")
+def screenshot(sim_id: str, shot: str):
+    """Only captured image files. The parent also contains prompts, sessions and notes."""
+    import re
+    root = (sim.SIMS / sim_id / "shots").resolve()
+    path = (root / shot).resolve()
+    if (not re.fullmatch(r"[\w-]+", sim_id) or not path.is_relative_to(root)
+            or path.suffix.lower() not in {".jpeg", ".jpg", ".png", ".webp"} or not path.is_file()):
+        raise HTTPException(404, "No such screenshot.")
+    return FileResponse(path)
+
+
 (sim.RUNS / "amazon" / "pages").mkdir(parents=True, exist_ok=True)
 # Amazon eval product pages: freshly built ones in runs/, then the committed demo listing in data/, so a deploy whose
 # runs/ volume has an empty pages folder still serves the demo listing.
@@ -101,7 +148,9 @@ def amazon_product_page(name: str):
 
 class SimIn(BaseModel):
     description: str = Field("", max_length=8000, description="the product, as the owner describes it; we turn it into a page the customers browse")
-    url: str = Field("", max_length=500, description="optional: a real website instead of a description")
+    url: str = Field("", max_length=1500, description="optional: a real website instead of a description")
+    audit_id: str = Field("", pattern=r"^(?:[a-f0-9]{32})?$")
+    buyer_prompt: str = Field("", max_length=450)
     name: str = Field("", max_length=120)
     price: str = Field("", max_length=60)
     category: str = Field("", max_length=200)
@@ -139,20 +188,36 @@ def _name_from(description: str) -> str:
 
 @app.post("/api/sims")
 def sim_start(body: SimIn):
+    import os
     import re
     d = body.model_dump()
+    # Director stubs replace visits, but the director itself still uses a model.
+    if not os.getenv("ANTHROPIC_API_KEY"):
+        raise HTTPException(503, "Shopper tests need ANTHROPIC_API_KEY on the server. Page audits work without a key.")
+    if body.audit_id:
+        audit = audits.get(body.audit_id)
+        if not audit:
+            raise HTTPException(404, "The selected audit no longer exists.")
+        original = audit["brief"]
+        d.update(url=audit["url"], description=original["description"], name=audit["title"][:120],
+                 price=original["price"], category=audit["category"],
+                 buyer_prompt=d["buyer_prompt"].strip() or original["prompt"])
+    d["buyer_prompt"] = d["buyer_prompt"].strip()
     desc, url = d["description"].strip(), d["url"].strip()
-    if len(url) < 4 and (m := re.search(r"https?://[^\s)>\]]+", desc)):
+    if not body.audit_id and len(url) < 4 and (m := re.search(r"https?://[^\s)>\]]+", desc)):
         # a link pasted into the description is the product's website
         url, desc = m.group(0).rstrip(".,;"), (desc[:m.start()] + desc[m.end():]).strip()
-    if len(url) < 4 and len(desc) >= 10:
+    if not body.audit_id and len(url) < 4 and len(desc) >= 10:
         # no website given: search the web for the described product and use the top product page.
         # Nothing found (or no key) → the generated page below.
         url = scanner.find_product_url(desc)
     if len(url) >= 4:
         # a real website: customers browse it. A description (if any) is context for casting and the report.
-        if not url.startswith("http"):
-            url = ("http://" if url.startswith(("localhost", "127.0.0.1")) else "https://") + url
+        if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):4620/api/product/B09LHS6RGF\.html", url):
+            try:
+                url = normalize_url(url)
+            except InvalidURL as exc:
+                raise HTTPException(422, str(exc)) from exc
         d["url"], d["description"] = url, desc
         if len(desc) >= 10:
             d["name"] = d["name"] or _name_from(desc)
@@ -161,7 +226,8 @@ def sim_start(body: SimIn):
         # description mode: render the owner's own words as a product page (b2a/product_page.py); customers browse that
         from b2a import product_page
         d["name"] = d["name"] or _name_from(desc)
-        page = product_page.create(product_page.Product(name=d["name"], description=desc, price=d["price"], changes=d["context"]))
+        page = product_page.create(product_page.Product(name=d["name"], description=desc, price=d["price"], changes=d["context"],
+                                                       business=audit["brand"] if body.audit_id else ""), base_url="http://127.0.0.1:4620")
         d["url"], d["product_id"], d["offer"] = page["url"], page["id"], desc[:2000]
     else:
         raise HTTPException(422, "Describe your product (or give a website).")
@@ -303,26 +369,21 @@ def memory_search(q: str):
 def sim_report_pdf(sim_id: str, request: Request):
     """The report as a PDF: our own browser opens the print layout (web/src/Print.tsx) and saves it."""
     import os
-    import socket
     from fastapi.responses import Response
     from playwright.sync_api import sync_playwright
     if not sim.get(sim_id):
         raise HTTPException(404, "no such simulation")
-    # Where the web app lives: FRONTEND_URL if set, else the Vite dev server if it's running (local dev), else this
-    # server itself, which serves web/dist in production (Docker has nothing on 4621).
-    front = os.getenv("FRONTEND_URL")
-    if not front:
-        try:
-            socket.create_connection(("127.0.0.1", 4621), timeout=0.3).close()
-            front = "http://localhost:4621"
-        except OSError:
-            front = f"http://127.0.0.1:{(request.scope.get('server') or ('', 4620))[1]}"
+    # Prefer the exact bundle serving the workspace. A different process
+    # listening on the usual development port should not get the report.
+    port = (request.scope.get("server") or ("", 4620))[1]
+    default = f"http://127.0.0.1:{port}" if _WEB.is_dir() else "http://localhost:4621"
+    front = (os.getenv("FRONTEND_URL") or default).rstrip("/")
     with sync_playwright() as p:
         b = p.chromium.launch(args=["--disable-gpu", "--use-gl=swiftshader", "--disable-dev-shm-usage"])
         pg = b.new_page(viewport={"width": 900, "height": 1200})
         pg.goto(f"{front}/#print={sim_id}", wait_until="networkidle", timeout=30000)
         pg.wait_for_selector("#print-ready", timeout=20000)
-        pg.wait_for_timeout(500)
+        pg.evaluate("document.fonts.ready")
         pdf = pg.pdf(format="Letter", print_background=True, margin={"top": "14mm", "bottom": "14mm", "left": "0", "right": "0"})
         b.close()
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="customer-test-{sim_id}.pdf"'})
@@ -428,7 +489,7 @@ def extras_fixture():
     return json.loads((Path(__file__).parent / "fixtures" / "sim_extras_example.json").read_text())
 
 
-# ---------- production: serve the built web app from the same server (Docker / Vultr). Must stay last. ----------
+# ---------- Serve the built web app from the same server. Must stay last. ----------
 from pathlib import Path as _Path
 
 _WEB = _Path(__file__).resolve().parent / "web" / "dist"

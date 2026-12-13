@@ -1,0 +1,69 @@
+# How the research shaped Shortlist
+
+Shortlist asks three different questions. Can a search system read this page? Does the page give a particular buyer enough information to decide? When an assistant answers that buyer, what does it actually say and cite?
+
+The first two questions lend themselves to repeatable page checks. The third requires an observed answer. A shopper simulation adds another perspective once someone has already reached the page. Mixing these measurements into one prediction would hide the difference between being retrieved, being mentioned and being chosen.
+
+## The nine sources
+
+### 1. Which crawlers have access?
+
+[OpenAI’s crawler overview](https://developers.openai.com/api/docs/bots) separates search discovery, training and user-initiated page visits. A site owner can allow search crawling while keeping a different training preference. An interactive visit may work even when a search crawler cannot visit.
+
+**In Shortlist** the access check evaluates the final URL path against robots.txt separately for OAI-SearchBot and Googlebot. GPTBot is shown for context and never affects the result. A missing file and an unreadable file have different meanings. Shortlist cannot see firewall rules, verified crawler visits, or a provider’s index. Check server logs if the rules appear to allow access but requests still fail.
+
+### 2. Can a page answer related searches?
+
+[Google’s guide to AI features](https://developers.google.com/search/docs/appearance/ai-features) describes how a question may lead to related searches across topics. See also the [current optimization guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide). Eligibility depends on the usual search foundations, including indexing and snippet availability. A special AI file or a page for each permutation of a question is unnecessary.
+
+**In Shortlist** the indexing check inspects HTTP status, robots directives, snippet controls and canonical URLs. Buyer fit asks a short set of related questions appropriate for a product, software, service or general website. For instance, a buyer evaluating a subscription needs to know both the advertised price and what happens at renewal. These are suggested questions. Actual search queries and eligibility require separate evidence, including the site owner’s Search Console data.
+
+### 3. Which facts depend on JavaScript?
+
+[Google’s JavaScript SEO guide](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics) distinguishes crawling, rendering and indexing. The first response matters even when the final page looks complete. An initial noindex directive may stop rendering before client code can remove it. Links also need destinations a crawler can follow.
+
+**In Shortlist** a bounded Chromium pass compares visible text, main heading, navigation, price, purchase cues and selected metadata against the initial HTML. Both versions contribute indexing directives. A reader that cannot run the page leaves the comparison unassessed. Consent dialogs, third-party scripts, timing and personalization can change the result. Verify important differences with the site’s own rendering tools and URL Inspection.
+
+### 4. Does this exact offer fit the buyer?
+
+[OpenAI’s shopping guide](https://help.openai.com/en/articles/11128490-shopping-with-chatgpt-search) explains why the same product can be a good match for one request and a poor match for another. A product may be available from several merchants. The selected variant, availability, shipping and final price can change which offer a person would choose.
+
+**In Shortlist** an optional buyer prompt drives the requirements check. A strict budget of “under $100” excludes a $100 item. An inclusive limit of “up to $100” permits it. Conflicting amounts, multiple offers and negated matches call for review. Quotes preserve phrases such as “free returns”. The shopper test carries the question forward. Word matches cannot establish suitability, and the displayed price cannot settle tax or shipping.
+
+### 5. Why choose this over an alternative?
+
+[Google’s people-first content guidance](https://developers.google.com/search/docs/fundamentals/creating-helpful-content) asks authors to show original work, who produced it, how it was made and why it helps readers. An honest comparison explains where an alternative performs better.
+
+**In Shortlist** the comparison check looks for both a trade-off and concrete product detail. The evidence check looks for test or attribution language alongside a measurement or source. A useful revision might identify the two products tested, load, duration and observed result. Add only verifiable details. The tool cannot establish authorship, expertise, accuracy or trustworthiness from wording.
+
+### 6. What did the original GEO experiment measure?
+
+[Aggarwal et al., *GEO: Generative Engine Optimization*](https://arxiv.org/html/2311.09735v3) built a benchmark of roughly ten thousand queries. In the main experiment, the generator received a set of retrieved sources. The authors measured the contribution of a source to the generated response, including citation position and attributed text. They also tested a smaller sample with Perplexity. The effects of edits such as adding supporting statistics, quotations or citations varied across topics and metrics.
+
+**In Shortlist** the proof check asks for support that a reader can follow. Draft comparison shows what evidence the revision added or removed. Changing a supplied passage in an experiment does not demonstrate that an open search system will find a newly edited page. No uplift estimate from the paper is built into the score.
+
+### 7. Where does independent evidence enter the answer?
+
+[Chen et al., *How to Dominate AI Search*](https://arxiv.org/html/2509.08919v1) compared the sources surfaced by different search and answer systems. Earned coverage appeared frequently in some comparison tasks. The source mix changed with the engine, language, market and intent. Categorizing sources as editorial, brand-owned or social also involves judgment. The study captures a particular period and set of prompts.
+
+**In Shortlist** a user may provide one review or test article. Shortlist checks the registrable domain and shows an exact brand mention in context. Separately, the Answers view lists links found in a real response. Another domain can still be owned by the same company, carry sponsored material or criticize the product. Inspect the author, incentives, date and actual claim before relying on it.
+
+### 8. Does more specific context change the result?
+
+[Monaco, Lenti and Pierri, *The Popular Get More Popular*](https://arxiv.org/abs/2611.07614) distinguish brand mentions from references to the brand’s own site. Their [full paper and appendices](https://arxiv.org/html/2611.07614v1) include an Italian-market audit using 80 prompts, with broad and persona-specific requests, and a controlled comparison of five supplied pages. Adding buyer context sometimes changed the set of brands. Rewording the same underlying facts produced limited ranking gains in the controlled task.
+
+**In Shortlist** specify a real audience, then compare a broad question and a more constrained one. For a fair comparison, use the same engine, collection method and tracked brand. Prompts that supply the brand are flagged and excluded from the unprompted comparison. Review the actual answer to distinguish an endorsement, a passing mention and advice against buying. A few runs cannot measure market share or establish causation.
+
+### 9. Are the item, brand and merchant unambiguous?
+
+[OpenAI’s stable product file schema](https://developers.openai.com/commerce/specs/file-upload/products) defines discovery data for a particular purchasable item. Brand and seller may differ. A set of variants needs stable item identifiers, a grouping identifier and attributes that distinguish each version. The merchant must keep price, availability and market information current.
+
+**In Shortlist** the product identity check reads selected page metadata and warns about ambiguity. The feed editor prepares a single US direct-merchant discovery row with a USD regular price, stock status, image and destination. It checks optional GTIN digits and variant fields. Verify ownership, identifiers, the precise version, public images and inventory before using an export. The editor cannot inspect a private catalog, enroll a merchant, validate an entire feed, submit anything, or certify eligibility for checkout or ads.
+
+## Reading a result
+
+The [ten checks](../b2a/visibility/checks.py) and their thresholds are Shortlist’s own heuristics. Each pass contributes one point, a partial result contributes half, and a gap contributes zero. Unassessed checks are excluded. The displayed percentage is rounded to a whole number only when at least four checks were assessed. The fictional backpack example earns 6.5 points over ten checks, or 65.
+
+Read access restrictions first. Check the denominator and individual evidence changes before comparing percentages. A draft has fewer available checks than a public URL. Resolving a task, saving a feed row or collecting another answer leaves the original page observations intact. Recheck the public URL after publishing. Repeated answers are paired by exact question, intent, brand, model and collection method for the same page. Each pair shows the latest observation from each audit. Timing, location and personalization may still differ.
+
+The [source registry](../b2a/visibility/sources.py) powers the in-app reading list and report citations. The optional live answer integration uses [OpenAI web search](https://developers.openai.com/api/docs/guides/tools-web-search/) and saves returned citations separately from the answer text. Results can differ from the consumer ChatGPT interface.

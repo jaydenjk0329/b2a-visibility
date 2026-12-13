@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { marked } from "marked";
-import { pretty, isOwnPage } from "./pretty";
+import { safeReport } from "./markdown";
+import { api, message } from "./workspace/model";
+import { isOwnPage } from "./pretty";
 import { Avatar, SHIRT, type Feeling } from "./Avatar";
 import { C, PANEL } from "./theme";
-import { SiteMap, ThoughtStream, ThoughtCard, outcome, outcomeDetail, outcomeColor, OUTCOME_LABEL } from "./SiteMap";
+import { SiteMap, ThoughtStream, ThoughtCard, outcome, outcomeDetail } from "./SiteMap";
 import { Timeline } from "./Timeline";
 import { Lens } from "./Lens";
 import { PersonaEditor, blankPersona } from "./PersonaEditor";
@@ -23,7 +24,7 @@ interface Decision {
   outcome?: "bought" | "bought_unhappy" | "abandoned_cart" | "maybe" | "left"; ordered_step?: number; order_possible?: boolean;
 }
 export interface Sim extends Partial<SimExtras> {
-  id: string; input: { url: string; name: string; category: string; context: string; world: string; customers: string; director?: boolean };
+  id: string; input: { audit_id?: string; buyer_prompt?: string; url: string; name: string; category: string; context: string; world: string; customers: string; director?: boolean };
   thinking?: ThinkEvent[];
   status: "casting" | "awaiting_approval" | "browsing" | "talking" | "analyzing" | "done" | "error"
     | "briefing" | "resuming" | "approved" | "base_models" | "scoring" | "evolving" | "social" | "summarizing"; error: string | null;  // second row: director statuses
@@ -35,26 +36,6 @@ export interface Sim extends Partial<SimExtras> {
 }
 
 const DEC_COLOR: Record<string, string> = { buy: C.win, "would recommend": C.win, "maybe later": C.mid, "not buy": C.loss, "would complain": C.loss };
-const shot = (simId: string, f: string | null) => (f ? `/api/shots/${simId}/shots/${f}` : "");
-
-// ---------- the simulation itself ----------
-function PersonaCard({ p, onRemove }: { p: Persona; onRemove?: () => void }) {
-  return (
-    <div className={`${PANEL} rise relative p-4`}>
-      {onRemove && <button onClick={onRemove} className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full text-white/35 hover:bg-white/10 hover:text-white" aria-label="remove">×</button>}
-      <div className="flex items-center gap-3">
-        <Avatar seed={p.avatar.seed} archetype={p.archetype} model={p.model} age={p.age} size={56} feeling="neutral" />
-        <div>
-          <div className="text-[15px] font-semibold">{p.name}, {p.age}</div>
-          <div className="text-[12px] text-white/50">{p.occupation}</div>
-          <span className="mt-1 inline-block rounded-full px-2 py-0.5 font-mono text-[10px]" style={{ background: `${SHIRT[p.archetype]}22`, color: SHIRT[p.archetype] }}>{p.archetype} · {Math.round(p.share * 100)}%</span>
-        </div>
-      </div>
-      <p className="mt-3 text-[13px] leading-snug text-white/75">“{p.goal}”</p>
-      <p className="mt-1 font-mono text-[11px] text-white/40">budget: {p.budget}</p>
-    </div>
-  );
-}
 
 const host = (u: string) => u.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
@@ -79,42 +60,67 @@ export function SimView({ id }: { id: string }) {
   const [change, setChange] = useState("");
   const [teaching, setTeaching] = useState(false);
   const [taught, setTaught] = useState<number | null>(null);
-  const [demo, setDemo] = useState<SimExtras | null>(null);
-  useEffect(() => { if (location.hash.includes("demo")) fetch("/api/fixtures/extras").then((r) => r.json()).then(setDemo).catch(() => {}); }, []);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    const tick = () => fetch(`/api/sims/${id}`).then((r) => r.json()).then((s: Sim) => { if (alive && !s.id) { setMissing(true); alive = false; } if (alive && s.id) { setSim(s); if (s.status === "awaiting_approval" && !cast) setCast(s.personas); } }).catch(() => {});
+    let loading = false;
+    const tick = async () => {
+      if (!alive || loading) return;
+      loading = true;
+      try {
+        const response = await fetch(`/api/sims/${id}`);
+        if (alive && response.status === 404) { setMissing(true); alive = false; return; }
+        if (!response.ok) throw new Error("Couldn’t load this test. Retrying…");
+        const s: Sim = await response.json();
+        if (alive) {
+          setSim(s);
+          if (s.status === "awaiting_approval") setCast(prev => prev ?? s.personas);
+          setError(prev => prev.endsWith("Retrying…") ? "" : prev);
+        }
+      } catch {
+        if (alive) setError("Couldn’t load this test. Retrying…");
+      } finally { loading = false; }
+    };
     tick();
     const building = !sim || ["casting", "briefing", "resuming"].includes(sim.status);  // stream the agent's reasoning smoothly
     const t = setInterval(() => { if (!sim || !["done", "error"].includes(sim.status)) tick(); }, building ? 600 : 1500);
     return () => { alive = false; clearInterval(t); };
   }, [id, sim?.status]); // eslint-disable-line
 
-  if (missing) return <div className="grid h-[60vh] place-items-center text-center text-white/60"><div><p className="text-[18px]">This test isn't here anymore.</p><a href="#" className="mt-3 inline-block underline">Start a new test</a></div></div>;
-  if (!sim) return <div className="grid h-[60vh] place-items-center font-mono text-white/40">loading…</div>;
+  if (missing) return <div className="grid h-[60vh] place-items-center text-center text-white/60"><div><p className="text-[18px]">This test isn't here anymore.</p><a href="#shoppers" className="mt-3 inline-block underline">Start a new test</a></div></div>;
+  if (!sim) return <div className="grid h-[60vh] place-items-center font-mono text-white/40">{error || "Loading shopper test…"}</div>;
 
-  async function recast() {
-    await fetch(`/api/sims/${id}/recast`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ feedback: fix.trim() }) });
-    setFix(""); setCast(null); setSim({ ...sim!, status: "casting" });
+  async function action<T>(path: string, body: unknown, done: (data: T) => void) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await api<T>(`/api/sims/${id}/${path}`, {method: "POST", body});
+      done(result);
+    } catch (e) { setError(message(e)); }
+    finally { setPending(false); }
+  }
+
+  function recast() {
+    return action("recast", {feedback: fix.trim()}, () => {
+      setFix(""); setCast(null); setSim({ ...sim!, status: "casting" });
+    });
   }
   async function teach() {
     setTeaching(true);
-    try {
-      const r = await fetch(`/api/sims/${id}/teach`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ truth: truth.trim() }) });
-      const { changes } = await r.json();
+    await action<{changes: NonNullable<Sim["persona_changes"]>}>("teach", {truth: truth.trim()}, ({changes}) => {
       setTaught(changes.length); setTruth("");
       setSim({ ...sim!, persona_changes: [...(sim!.persona_changes ?? []), ...changes] });
-    } finally { setTeaching(false); }
+    });
+    setTeaching(false);
   }
-  async function rerun() {
-    const r = await fetch(`/api/sims/${id}/rerun`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ change: change.trim() }) });
-    if (r.ok) location.hash = `#sim=${(await r.json()).id}`;
+  function rerun() {
+    return action<{id: string}>("rerun", {change: change.trim()}, data => {location.hash = `#sim=${data.id}`;});
   }
-
-  async function approve() {
-    await fetch(`/api/sims/${id}/approve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ personas: cast }) });
-    setSim({ ...sim!, status: "browsing", personas: cast ?? sim!.personas });
+  function approve() {
+    return action("approve", {personas: cast}, () => setSim({ ...sim!, status: "browsing", personas: cast ?? sim!.personas }));
   }
 
   const name = sim.input.name || host(sim.input.url);
@@ -125,11 +131,18 @@ export function SimView({ id }: { id: string }) {
   const botsDone = bots.filter((p) => sim.decisions[p.id]).length;
   const botsBought = bots.filter((p) => outcome(sim, p.id) === "bought").length;
   const live = ["browsing", "talking", "analyzing", "done"].includes(sim.status);
-  const x = { ...demo, ...Object.fromEntries(Object.entries({ social: sim.social, evals: sim.evals, persona_changes: sim.persona_changes }).filter(([, v]) => v && (!Array.isArray(v) || v.length))) } as Partial<SimExtras>;
+  const x = { ...Object.fromEntries(Object.entries({ social: sim.social, evals: sim.evals, persona_changes: sim.persona_changes }).filter(([, v]) => v && (!Array.isArray(v) || v.length))) } as Partial<SimExtras>;
   const unconvinced = humans.filter((p) => sim.decisions[p.id] && outcome(sim, p.id) !== "bought" && sim.decisions[p.id].missing);
 
   return (
-    <div className="mx-auto max-w-[1400px] px-6 pb-16">
+    <div className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6">
+      <div className="flex flex-wrap items-center gap-3 pt-5 text-sm text-white/70">
+        <a href="#shoppers" className="hover:underline">← Shopper tests</a>
+        {sim.input.audit_id ? <a href={`#audit=${sim.input.audit_id}`} className="underline">View page audit</a>
+          : !isOwnPage(sim.input.url) && <a href={`#new&url=${encodeURIComponent(sim.input.url)}`} className="underline">Audit this page</a>}
+        {sim.input.buyer_prompt && <span className="max-w-2xl break-words">Buyer request · {sim.input.buyer_prompt}</span>}
+      </div>
+      {error && <div role="alert" className="sticky top-3 z-40 mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-900">{error}</div>}
       {/* one headline that always says what is happening; once done, the receipt below says it */}
       {sim.status !== "done" && <div className="pt-6 text-center">
         <div className="on-brain font-mono text-[12px] text-white/40">{sim.round ? <span className="mr-2 rounded-full px-2 py-0.5 font-semibold text-black" style={{ background: C.brain }}>round {sim.round + 1} · they remember round {sim.round}</span> : null}{/\/api\/product\//.test(sim.input.url) ? "Amazon listing, rebuilt from the public Amazon Reviews 2023 dataset" : isOwnPage(sim.input.url) ? "Generated product page" : host(sim.input.url)}{sim.input.context ? ` · ${sim.input.context}` : ""}{sim.input.world ? ` · ${sim.input.world}` : ""}</div>
@@ -144,7 +157,7 @@ export function SimView({ id }: { id: string }) {
         {bots.length > 0 && botsDone > 0 && ["talking", "analyzing", "done"].includes(sim.status) && (
           <div className="mt-2 text-[17px]">
             <span className="font-semibold" style={{ color: botsBought / botsDone >= 0.5 ? C.win : botsBought ? C.mid : C.loss }}>{botsBought} of {botsDone} AI shopping agents</span>
-            <span className="text-white/60"> could complete the purchase for their user</span>
+            <span className="text-white/60"> would buy for their user</span>
           </div>
         )}
         {sim.summary?.by_model && Object.keys(sim.summary.by_model).length > 1 && (
@@ -217,12 +230,12 @@ export function SimView({ id }: { id: string }) {
               </div>
             </div>
           )}
-          <button disabled={!cast.length} onClick={approve} className="on-brain mt-10 rounded-2xl px-10 py-4 text-[17px] font-semibold text-black disabled:opacity-40" style={{ background: C.win }}>Start the test →</button>
+          <button disabled={pending || !cast.length} onClick={approve} className="on-brain mt-10 rounded-2xl px-10 py-4 text-[17px] font-semibold text-black disabled:opacity-40" style={{ background: C.win }}>Start the test →</button>
           <p className="mt-3 text-[12px] text-white/35">click anyone to edit their profile, model or persona prompt · shares rebalance to 100% when the test starts</p>
           <form onSubmit={(e) => { e.preventDefault(); if (fix.trim().length > 1) recast(); }} className="mx-auto mt-6 flex max-w-xl gap-2">
             <input value={fix} onChange={(e) => setFix(e.target.value)} placeholder="Anything off? e.g. my customers are older than that"
               className="min-w-0 flex-1 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-[14px] outline-none focus:border-[#4ade9a]" />
-            <button className="rounded-xl border border-white/20 px-4 text-[14px] hover:border-white/50">Recast</button>
+            <button disabled={pending} className="rounded-xl border border-white/20 px-4 text-[14px] hover:border-white/50">Recast</button>
           </form>
           {editing && (
             <PersonaEditor key={editing.p.id} initial={editing.p} isNew={editing.isNew} models={models} simId={id}
@@ -238,7 +251,7 @@ export function SimView({ id }: { id: string }) {
           <Tabs tab={tab} setTab={setTab} items={[
             { id: "map", label: "Sessions", show: true },
             { id: "fixes", label: "Recommendations", show: !!sim.actions?.length },
-            { id: "agents", label: "Agent checkout", show: sim.status === "done" && !!sim.summary?.agents?.length },
+            { id: "agents", label: "Agent decisions", show: sim.status === "done" && !!sim.summary?.agents?.length },
             { id: "lens", label: "Friction hotspots", show: sim.status === "done" },
             { id: "talk", label: "Word of mouth", show: !!x.social },
             { id: "director", label: "Director", show: !!sim.director?.length },
@@ -299,10 +312,10 @@ export function SimView({ id }: { id: string }) {
               </div>
               <div className={`${PANEL} flex flex-col p-5 text-left`}>
                 <div className="font-serif text-[22px]">Changed your site? Test it</div>
-                <p className="mt-1 text-[13px] text-white/50">The same customers come back with their memory, so before and after is a fair comparison.</p>
+                <p className="mt-1 text-[13px] text-white/50">Invite the same simulated customers back. Memories from earlier visits may affect their decisions.</p>
                 <input value={change} onChange={(e) => setChange(e.target.value)} placeholder="What did you change? e.g. added prices to the Nocturne page (optional)"
                   className="mt-3 w-full rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-[14px] outline-none focus:border-[#a78bfa]" />
-                <button onClick={rerun} className="on-brain mt-4 rounded-2xl px-6 py-3.5 text-[16px] font-semibold text-black" style={{ background: C.brain }}>{change.trim() ? "Test the change →" : `Run round ${(sim.round ?? 0) + 2} →`}</button>
+                <button disabled={pending} onClick={rerun} className="on-brain mt-4 rounded-2xl px-6 py-3.5 text-[16px] font-semibold text-black" style={{ background: C.brain }}>{change.trim() ? "Test the change →" : `Run round ${(sim.round ?? 0) + 2} →`}</button>
               </div>
               </div>
             </section>
@@ -310,7 +323,7 @@ export function SimView({ id }: { id: string }) {
 
           {tab === "report" && sim.report && (
             <div className="mt-8 text-center">
-              {<article className={`${PANEL} report mx-auto mt-4 max-w-4xl p-8 text-left`} dangerouslySetInnerHTML={{ __html: marked.parse(pretty(sim.report), { async: false }) as string }} />}
+              {<article className={`${PANEL} report mx-auto mt-4 max-w-4xl p-8 text-left`} dangerouslySetInnerHTML={{ __html: safeReport(sim.report) }} />}
             </div>
           )}
         </>
@@ -352,15 +365,15 @@ function AgentsPanel({ sim }: { sim: Sim }) {
   return (
     <section className="mx-auto mt-12 max-w-4xl">
       <Eyebrow n="03" label="agent readiness" color="#9aa4b8" />
-      <h2 className="text-center font-serif text-[30px]">Can AI agents check out?</h2>
-      <p className="mt-2 text-center text-[14px] text-white/55">Shoppers now send ChatGPT, Gemini and Claude to buy for them. Agents need facts: exact product, price, terms, a path to checkout.</p>
+      <h2 className="text-center font-serif text-[30px]">Would the agents choose this offer?</h2>
+      <p className="mt-2 text-center text-[14px] text-white/55">Agents look for the exact product, price, terms and a way to proceed. Public tests stop before a purchase.</p>
       <div className="mt-6 grid gap-3 md:grid-cols-3">
         {rows.map((r) => { const p = sim.personas.find((x) => x.id === r.persona)!; const ok = outcome(sim, r.persona) === "bought"; return (
           <div key={r.persona} onClick={() => { location.hash = `#sim=${sim.id}&p=${r.persona}`; }} className={`${PANEL} cursor-pointer p-4 transition hover:-translate-y-0.5`}>
             <div className="flex items-center gap-3">
               <Avatar seed={p.avatar.seed} archetype={p.archetype} model={p.model} size={48} feeling={sim.decisions[p.id]?.feeling ?? "neutral"} />
               <div><div className="text-[15px] font-semibold">{p.name}</div>
-                <div className="font-mono text-[12px] font-semibold" style={{ color: ok ? C.win : C.loss }}>{ok ? "✓ could buy" : "✗ couldn't buy"}</div></div>
+                <div className="font-mono text-[12px] font-semibold" style={{ color: ok ? C.win : C.loss }}>{ok ? "✓ would buy" : "✗ would pass"}</div></div>
             </div>
             <p className="mt-3 text-[13px] text-white/75">“{r.quote}”</p>
             {!ok && r.missing && <p className="mt-2 text-[12px] text-white/50"><span className="text-white/70">Needed:</span> {r.missing}</p>}
@@ -381,47 +394,6 @@ function Eyebrow({ n, label, color }: { n: string; label: string; color: string 
 export { Eyebrow };
 
 // ---------- the one-screen summary ----------
-function Ring({ value, of, color, size = 132 }: { value: number; of: number; color: string; size?: number }) {
-  const r = 52, c = 2 * Math.PI * r, f = of ? value / of : 0;
-  return (
-    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0">
-      <circle cx="60" cy="60" r={r} fill="none" stroke="currentColor" strokeOpacity=".1" strokeWidth="12" />
-      <circle cx="60" cy="60" r={r} fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${c * f} ${c}`} transform="rotate(-90 60 60)" className="ring-in" />
-      <text x="60" y="58" textAnchor="middle" fontSize="30" fontWeight="800" fill={color} fontFamily="Inter, system-ui">{value}/{of}</text>
-      <text x="60" y="78" textAnchor="middle" fontSize="11" fill="currentColor" opacity=".55" fontFamily="JetBrains Mono, monospace">{Math.round(f * 100)}%</text>
-    </svg>
-  );
-}
-
-function Kpi({ label, value, sub, color, onClick, delay = 0 }: { label: string; value: string; sub: string; color?: string; onClick?: () => void; delay?: number }) {
-  return (
-    <button onClick={onClick} className={`${PANEL} rise p-5 text-left transition hover:-translate-y-0.5`} style={{ animationDelay: `${delay}s` }}>
-      <div className="text-[12px] font-medium text-white/55">{label}</div>
-      <div className="mt-1 text-[34px] font-bold leading-none tracking-tight" style={{ color }}>{value}</div>
-      <div className="mt-2 text-[12.5px] leading-snug text-white/55">{sub}</div>
-    </button>
-  );
-}
-
-function funnel(sim: Sim) {
-  const people = sim.personas.filter((p) => p.kind !== "agent");
-  const steps = (id: string) => sim.live[id] ?? [];
-  const landed = people.filter((p) => steps(p.id).length > 0);
-  const bought = landed.filter((p) => outcome(sim, p.id) === "bought");
-  const acted = landed.filter((p) => steps(p.id).some((x) => x.cart) || outcome(sim, p.id) === "bought");
-  // A one-page store has nothing to click past, so scrolling on or acting counts as engaging. Keeps the funnel monotonic.
-  const explored = landed.filter((p) => steps(p.id).length > 1 || acted.includes(p));
-  const ordered = landed.filter((p) => steps(p.id).some((x) => x.ordered));
-  const canOrder = landed.some((p) => sim.decisions[p.id]?.order_possible);
-  return [
-    { label: "Landed on the site", n: landed.length },
-    { label: "Kept looking past the first screen", n: explored.length },
-    { label: "Added to cart (or clicked buy)", n: acted.length },
-    ...(canOrder ? [{ label: "Placed the order", n: ordered.length }] : []),
-    { label: canOrder ? "Converted (ordered and happy or not)" : "Converted (decided to buy)", n: bought.length },
-  ];
-}
-
 function downloadReport(sim: Sim) {
   const name = sim.input.name || sim.input.url;
   const lines = [`# Customer test: ${name}`, `${sim.input.url} · test ${sim.id}${sim.input.context ? ` · change tested: ${sim.input.context}` : ""}`, ""];
@@ -448,7 +420,7 @@ function Receipt({ sim, name, buyers, decided, botsBought, botsDone, goto }: { s
   const people = sim.personas.filter((p) => p.kind !== "agent" && sim.decisions[p.id]);
   const count = (o: string) => people.filter((p) => outcomeDetail(sim, p.id) === o).length;
   const rows: [string, number, string][] = [
-    ["Bought", count("bought") + count("bought_unhappy"), C.win],
+    ["Would buy", count("bought") + count("bought_unhappy"), C.win],
     ["Added to cart, then left", count("abandoned_cart"), C.mid],
     ["Maybe later", count("maybe"), C.mid],
     ["Left without buying", count("left"), C.loss],
@@ -472,8 +444,8 @@ function Receipt({ sim, name, buyers, decided, botsBought, botsDone, goto }: { s
         </div>
         <div className="rule mt-4" />
         <div className="mt-4 space-y-1.5 font-mono text-[14px]">
-          {botsDone > 0 && <button onClick={() => goto("agents")} className="leader w-full text-left"><span className="uppercase tracking-wide text-white/75">AI agents checked out</span><span className="dots" /><span className="font-semibold" style={{ color: botsBought ? C.win : C.loss }}>{botsBought}/{botsDone}</span></button>}
-          {byModel.length > 1 && byModel.map(([m, v]) => <div key={m} className="leader text-[12.5px] text-white/55"><span>customers played by {m}</span><span className="dots" /><span>{v.b}/{v.n} bought</span></div>)}
+          {botsDone > 0 && <button onClick={() => goto("agents")} className="leader w-full text-left"><span className="uppercase tracking-wide text-white/75">AI agents would buy</span><span className="dots" /><span className="font-semibold" style={{ color: botsBought ? C.win : C.loss }}>{botsBought}/{botsDone}</span></button>}
+          {byModel.length > 1 && byModel.map(([m, v]) => <div key={m} className="leader text-[12.5px] text-white/55"><span>customers played by {m}</span><span className="dots" /><span>{v.b}/{v.n} would buy</span></div>)}
         </div>
         <div className="rule mt-4" />
         <div className="mt-5 flex flex-wrap gap-2">
@@ -507,64 +479,6 @@ function Receipt({ sim, name, buyers, decided, botsBought, botsDone, goto }: { s
           <div className="-mx-1"><Timeline url={sim.input.url} current={sim.id} /></div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function Bento({ sim, buyers, decided, botsBought, botsDone, goto }: { sim: Sim; buyers: number; decided: number; botsBought: number; botsDone: number; goto: (t: string) => void }) {
-  const top = sim.social?.top_influencers?.[0];
-  const star = top ? sim.personas.find((p) => p.id === top) : undefined;
-  const spread = sim.social?.summary?.replace(/\*\*/g, "").split(/(?<=\.)\s/)[0];
-  const tone = (v: number, n: number) => (n && v / n >= 0.5 ? C.win : v ? C.mid : C.loss);
-  const pct = (v: number, n: number) => (n ? `${Math.round((v / n) * 100)}%` : "–");
-  const f = funnel(sim);
-  const sessions = Object.values(sim.live);
-  const avgSteps = sessions.length ? (sessions.reduce((t, x) => t + x.length, 0) / sessions.length).toFixed(1) : "–";
-  return (
-    <div className="mx-auto mt-8 max-w-6xl">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="text-[13px] font-semibold text-white/60">Summary</div>
-        <div className="flex gap-2">
-          <a href={`/api/sims/${sim.id}/report.pdf`} className="on-brain rounded-lg px-3 py-1.5 text-[13px] font-semibold text-[#ffffff]" style={{ background: C.brain }}>Download PDF report</a>
-          <button onClick={() => downloadReport(sim)} className="rounded-lg border border-white/15 px-3 py-1.5 text-[13px] font-semibold hover:border-white/40">Markdown</button>
-        </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="Simulated conversion" value={pct(buyers, decided)} sub={`${buyers} of ${decided} panelists bought`} color={tone(buyers, decided)} onClick={() => goto("map")} />
-        <Kpi label="AI agent checkout" value={pct(botsBought, botsDone)} sub={`${botsBought} of ${botsDone} agents completed their user's errand`} color={tone(botsBought, botsDone)} onClick={() => goto("agents")} delay={0.05} />
-        <Kpi label="Top blocker" value={sim.actions?.[0] ? `${sim.actions[0].who.length} hit it` : "–"} sub={sim.actions?.[0]?.fix ?? "Writing recommendations…"} color={C.loss} onClick={() => goto("fixes")} delay={0.1} />
-        <Kpi label="Avg. steps per session" value={avgSteps} sub={`${sessions.length} sessions on the real site`} onClick={() => goto("map")} delay={0.15} />
-      </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className={`${PANEL} rise p-5`} style={{ animationDelay: ".2s" }}>
-          <div className="text-[13px] font-semibold">Conversion funnel <span className="font-normal text-white/50">· people panel</span></div>
-          <div className="mt-4 space-y-3">
-            {f.map((s, i) => { const w = f[0].n ? (s.n / f[0].n) * 100 : 0; const drop = i ? f[i - 1].n - s.n : 0; return (
-              <div key={s.label}>
-                <div className="flex justify-between text-[12.5px]"><span className="text-white/70">{s.label}</span><span className="font-mono">{s.n}{i > 0 && drop > 0 && <span style={{ color: C.loss }}> · −{drop}</span>}</span></div>
-                <div className="mt-1 h-3 w-full overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full rounded-full transition-all duration-700" style={{ width: `${w}%`, background: i === f.length - 1 ? C.win : C.brain, opacity: 1 - i * 0.12 }} /></div>
-              </div>
-            ); })}
-          </div>
-        </div>
-        <button onClick={() => goto("fixes")} className={`${PANEL} rise p-5 text-left transition hover:-translate-y-0.5`} style={{ animationDelay: ".25s" }}>
-          <div className="text-[13px] font-semibold">Top recommendations</div>
-          <ol className="mt-3 space-y-3">
-            {(sim.actions ?? []).slice(0, 3).map((a, i) => (
-              <li key={i} className="on-brain flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-md font-mono text-[12px] font-bold text-white" style={{ background: C.brain }}>{i + 1}</span>
-                <span className="text-[14px] leading-snug"><span className="font-semibold">{a.fix}</span><span className="ml-2 rounded px-1.5 py-0.5 font-mono text-[10px] text-white/60 ring-1 ring-white/15">{a.audience === "AI agents" ? "agents" : a.audience === "both" ? "both" : "people"} · {a.effort}</span></span></li>
-            ))}
-            {!sim.actions?.length && <li className="text-[14px] text-white/50">Writing recommendations…</li>}
-          </ol>
-        </button>
-      </div>
-      {spread && star && (
-        <button onClick={() => goto("talk")} className={`${PANEL} rise mt-4 flex w-full items-center gap-4 p-4 text-left transition hover:-translate-y-0.5`} style={{ animationDelay: ".3s" }}>
-          <Avatar seed={star.avatar.seed} archetype={star.archetype} model={star.model} age={star.age} size={44} feeling={sim.decisions[star.id]?.feeling ?? "neutral"} />
-          <div><div className="text-[12px] font-medium" style={{ color: C.mid }}>Most-shared complaint · started by {star.name}</div>
-            <p className="mt-0.5 text-[14px] leading-snug">{spread}</p></div>
-        </button>
-      )}
     </div>
   );
 }

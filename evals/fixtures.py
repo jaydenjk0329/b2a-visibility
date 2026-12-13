@@ -146,7 +146,7 @@ def subagent_files(kind: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- customer subagent: a fake store (no browser)
 
-STORE_URL = "http://store.test/api/products/market-tote/"  # "/api/products/" = our own store: orders can really be placed
+STORE_URL = "http://127.0.0.1:4620/api/products/market-tote/"  # Matches the simulated checkout route.
 
 
 def store(price: int) -> dict:

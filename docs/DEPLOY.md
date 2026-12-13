@@ -1,60 +1,48 @@
-# Deploy on Vultr
+# Run a private workspace
 
-One server runs everything: the API, the web app, and Chromium for the customers' browsing, in one Docker container
-behind Caddy (HTTPS once a domain points at it). Files: `Dockerfile`, `deploy/`.
+Shortlist is a single-user application. Everyone with access to its server can read stored reports and invoke any configured provider. Keep the service on a trusted machine with a private filesystem. Public hosting requires access control, per-user data isolation, rate and spend controls, and a review of browser and network isolation.
 
-## 1. Server (once, ~5 min)
+## Start and stop
 
-1. Sign up at vultr.com and claim the hackathon credits (MLH's "Best Use of Vultr" page or the MLH coach has the link).
-2. Add your SSH key: **Account → SSH Keys → Add**. Paste the output of `cat ~/.ssh/id_ed25519.pub`
-   (no key yet? `ssh-keygen -t ed25519`, press Enter through the prompts).
-3. **Deploy → Cloud Compute (Shared CPU)**:
-   - Location: **New Jersey** (closest to Princeton)
-   - Image: **Ubuntu 24.04 LTS x64**
-   - Plan: **2 vCPU / 4 GB RAM** at least. Each customer runs its own Chromium; 1 GB plans run out of memory.
-   - SSH key: the one you added
-   - Additional features → **Cloud-Init User-Data**: paste all of `deploy/cloud-init.yaml`
-   - Deploy. Note the server's **IP address**.
-4. MongoDB Atlas → **Network Access → Add IP Address**: the server's IP (or `0.0.0.0/0`).
-
-## 2. Point will-agents-buy.us at the server (once)
-
-The domain is registered at **Porkbun**. Right now it points at Porkbun's parking page, not at Vultr.
-
-1. Porkbun → **Domain Management** → will-agents-buy.us → **DNS**.
-2. Delete the existing `A` / `ALIAS` / `CNAME` records for the root (`@`) and `www`, including Porkbun's parking
-   records. Also turn off **URL Forwarding** if it's on.
-3. Add an **A record**: host blank (root), answer `<server-ip>`. Add a second one with host `www` if you like.
-4. Wait until `dig +short will-agents-buy.us` prints **only** the server's IP.
-
-## 3. Deploy (and every redeploy)
-
-From the repo root on your laptop, with your keys in `.env`:
+From the project root, use Docker Compose with support for optional env files. The app, FastAPI and Chromium run in a single image. The port mapping binds only to IPv4 loopback. Reserve enough memory for concurrent browsers when running shopper simulations.
 
 ```sh
-./deploy/deploy.sh <server-ip>
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:4620/api/health
+docker compose logs --tail 50 app
 ```
 
-It waits for Docker on the server, copies the code and `.env` over SSH (never through git), builds the container
-(first build: a few minutes), starts it, and prints the URL: **https://will-agents-buy.us**. Caddy gets a
-Let's Encrypt certificate on the first request, which is why DNS has to point at the server first.
+Open [the app](http://127.0.0.1:4620/). To stop, run `docker compose down`. The bind-mounted `runs/` directory survives container removal. Avoid running a second copy of the application against the same directory. One worker manages active shopper sessions in memory.
 
-Before DNS is ready, deploy to plain HTTP on the IP instead: `./deploy/deploy.sh <server-ip> ""` → `http://<server-ip>`.
-
-Run the same command again after pulling new code to redeploy. Simulations, screenshots and memory live in
-`/root/app/runs` on the server and survive redeploys.
-
-## Useful commands
+If the server is on a machine you control, run the same Compose setup on that machine. Leave the public firewall closed for this application. Open a local tunnel from your laptop, substituting your own SSH destination.
 
 ```sh
-ssh root@<ip> 'cd /root/app && docker compose -f deploy/docker-compose.yml logs -f --tail 100 app'   # live logs
-ssh root@<ip> 'cd /root/app && docker compose -f deploy/docker-compose.yml restart app'               # restart
-ssh root@<ip> 'free -h; docker stats --no-stream'                                                      # memory
+ssh -N -L 127.0.0.1:4620:127.0.0.1:4620 user@your-private-host
 ```
 
-## Notes
+Use the same loopback URL on your laptop. End the tunnel with Ctrl+C. The [upstream hackathon deployment](https://github.com/slxng1758/hackptonf26/tree/33116a2c909d064d1f806c0c1d7ff7bec80e8ca7/deploy) was specific to a public demo and has been retired in this fork.
 
-- One worker on purpose: running simulations live in the server process's memory.
-- Product pages for described products are browsed by Chromium inside the container at `http://localhost:4620`.
-- Secrets: `.env` is copied with `scp` and set to mode 600 on the server. It is excluded from the Docker image
-  (`.dockerignore`) and passed in at run time.
+## Optional providers
+
+Only create `.env` when you need it. Copy [.env.example](../.env.example) once, keep its permissions private and configure only the providers you intend to use. A supplied key signals availability to the UI. The first request may still fail if the key lacks model access or the account has no quota.
+
+```sh
+test -e .env || cp .env.example .env
+chmod 600 .env
+```
+
+After editing the file, run `docker compose up -d --force-recreate` or restart the native API. Set provider spending limits before enabling paid features. A web search can make several queries, and a shopper test can run multiple model families, browsers and analysis steps. The separate evaluation suite and opt-in tracing have their own data handling and costs.
+
+## Data and backup
+
+- `runs/visibility.sqlite3` stores audit inputs, extracted excerpts, checks, task progress, answers, reviews and saved product rows. Raw fetched HTML is not retained in the audit database. Files are unencrypted by this app.
+- Removing an audit from History removes that report and its attached data. Other versions, shopper runs, downloaded exports, provider logs and backups are independent. Treat JSON, PDFs, source URLs and screenshots as sensitive.
+- Shopper runs, generated stores, local memory and screenshots use other files under `runs/`. The optional MongoDB integration can also persist simulation data remotely. Keep separate backups if enabled.
+- To take a consistent local backup, finish active tests, stop the app and copy the entire `runs/` directory to private storage. Restore with the application stopped. Keep `.env` separately. Both are excluded from Git and the image build context.
+
+## If a check is unavailable
+
+For protected, login-only or very large pages, use a public landing page or paste a draft. A missing browser comparison can mean Chromium or its dependencies are unavailable, the site timed out or blocked the reader, or the page needs scripts outside the allowed set. The native setup uses `.venv/bin/playwright install chromium`. The Docker image bundles the matching browser.
+
+The reader accepts public HTTP(S) destinations on standard ports and limits redirects, response sizes and scripts. Only audit pages you have permission to inspect. Keep credentials out of input URLs. Remote search results, website claims and shopper observations always need human review.

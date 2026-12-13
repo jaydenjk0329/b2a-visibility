@@ -1,0 +1,194 @@
+"""Observe a specific answer. A brand mention, an official link and a recommendation differ."""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from .network import InvalidURL, domain, normalize_url
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+URL = re.compile(r"https?://[^\s<>\"()\[\]]+", re.I)
+COMMUNITY = {
+    "reddit.com",
+    "youtube.com",
+    "youtu.be",
+    "quora.com",
+    "instagram.com",
+    "x.com",
+    "facebook.com",
+    "tiktok.com",
+}
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    prompt: str = Field(min_length=5, max_length=600)
+    brand: Name
+    competitors: list[Name] = Field(default_factory=list, max_length=5)
+    intent: Literal["broad", "specific", "other"] = "specific"
+
+
+class ImportAnswer(Question):
+    engine: str = Field(min_length=1, max_length=70)
+    text: str = Field(min_length=1, max_length=18_000)
+    sources: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("sources")
+    @classmethod
+    def links(cls, links):
+        return [normalize_url(link) for link in links]
+
+
+class AnswerReview(BaseModel):
+    """A person's interpretation, kept separate from exact-name detection."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    verdict: Literal["unreviewed", "recommended", "considered", "against", "absent", "unclear"]
+    note: str = Field("", max_length=500)
+
+
+def mentioned(name, text):
+    return bool(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", URL.sub(" ", text), re.I))
+
+
+def observe(
+    question: Question,
+    site: str,
+    text: str,
+    engine: str,
+    *,
+    annotations=None,
+    sources=(),
+    queries=(),
+    live=False,
+):
+    refs = []
+    official = domain(site)
+    indices = {}
+
+    def citation(href: str, title: str = "") -> int | None:
+        try:
+            url = normalize_url(href, auto_scheme=False)
+        except InvalidURL:
+            return None
+        if url not in indices:
+            host = domain(url)
+            group = "site" if host == official else "community" if host in COMMUNITY else "other"
+            refs.append({"url": url, "domain": host, "title": title[:250] or host, "group": group})
+            indices[url] = len(refs)
+        return indices[url]
+
+    pieces = []
+    offset = 0
+    if annotations is None:
+        annotations = []
+        for m in URL.finditer(text):
+            url = m[0].rstrip(",.;:")
+            start, end = m.start(), m.start() + len(url)
+            if text[:start].endswith("](") and text[end:].startswith(")"):
+                # Keep the label in prose and replace only its URL with a clickable reference.
+                start -= 1
+                end += 1
+            annotations.append({"start_index": start, "end_index": end, "url": url})
+    for a in sorted(annotations, key=lambda x: x.get("start_index", 0)):
+        ref = citation(a.get("url", ""), a.get("title", ""))
+        start, end = a.get("start_index", 0), a.get("end_index", 0)
+        if not ref or not offset <= start <= end <= len(text):
+            continue
+        pieces.append({"text": text[offset:start], "ref": ref})
+        offset = end
+    pieces.append({"text": text[offset:], "ref": None})
+    for url in sources:
+        citation(url)
+    prose = " ".join(p["text"] for p in pieces)
+    # A linked domain in a bibliography should not count as a brand mention.
+    prose = re.sub(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", " ", prose, flags=re.I)
+    return {
+        "id": uuid4().hex,
+        "created_at": datetime.now(UTC).isoformat(),
+        "engine": engine,
+        "mode": "web" if live else "import",
+        "prompt": question.prompt,
+        "brand": question.brand,
+        "intent": question.intent,
+        "prompted": mentioned(question.brand, question.prompt)
+        or bool(
+            official and re.search(r"(?<![\w-])" + re.escape(official) + r"(?![\w.-])", question.prompt, re.I)
+        ),
+        "mentioned": mentioned(question.brand, prose),
+        "cited": any(r["group"] == "site" for r in refs) if official and (refs or live) else None,
+        "competitors": {name: mentioned(name, prose) for name in question.competitors},
+        "text": text,
+        "parts": pieces,
+        "sources": refs,
+        "queries": list(queries),
+        "review": AnswerReview(verdict="unreviewed").model_dump(),
+    }
+
+
+def import_answer(body: ImportAnswer, site: str):
+    return observe(body, site, body.text, body.engine, sources=body.sources)
+
+
+class SearchUnavailable(Exception):
+    pass
+
+
+def live_answer(question: Question, site: str):
+    """One explicitly requested API search. Never prime it with the audited brand or page."""
+    from openai import OpenAI, OpenAIError
+
+    if not os.getenv("OPENAI_API_KEY"):
+        raise SearchUnavailable("Set OPENAI_API_KEY on the server or import an existing answer.")
+    try:
+        response = OpenAI(max_retries=0, timeout=75).responses.create(
+            model=os.getenv("VISIBILITY_MODEL") or "gpt-5.4-mini",
+            tools=[{"type": "web_search"}],
+            tool_choice="required",
+            input=question.prompt,
+            store=False,
+            max_output_tokens=2200,
+        )
+    except OpenAIError as exc:
+        raise SearchUnavailable(
+            "Search failed. Check model access, API limits and the server key, or import an answer."
+        ) from exc
+
+    text = ""
+    citations, queries = [], []
+    searched = False
+    for obj in response.output:
+        item = obj.model_dump()
+        if item["type"] == "web_search_call" and item.get("status") == "completed":
+            searched = True
+            action = item.get("action") or {}
+            if action.get("type") == "search":
+                queries.extend(action.get("queries") or ([action["query"]] if action.get("query") else []))
+        if item["type"] != "message":
+            continue
+        for part in item["content"]:
+            if part["type"] != "output_text":
+                continue
+            if text:
+                text += "\n"
+            for a in part.get("annotations", []):
+                if a["type"] == "url_citation":
+                    citations.append(
+                        {
+                            **a,
+                            "start_index": len(text) + a["start_index"],
+                            "end_index": len(text) + a["end_index"],
+                        }
+                    )
+            text += part["text"]
+    if not searched or not text.strip() or response.status != "completed":
+        raise SearchUnavailable(
+            "The provider did not return a complete web search answer. No observation was recorded."
+        )
+    return observe(question, site, text, response.model, annotations=citations, queries=queries, live=True)

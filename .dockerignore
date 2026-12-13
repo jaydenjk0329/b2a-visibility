@@ -13,3 +13,6 @@ tests
 docs
 deploy
 .DS_Store
+.pytest_cache
+.ruff_cache
+**/node_modules

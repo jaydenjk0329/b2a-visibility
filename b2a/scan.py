@@ -3,28 +3,24 @@ competitors, and drafts the customer description. The user reviews instead of ty
 """
 from __future__ import annotations
 
-import html
 import json
 import re
 import urllib.parse
-import urllib.request
 
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+from .visibility.extract import extract
+from .visibility.network import InvalidURL, ReadError, fetch
 
 
 def fetch_text(url: str, limit: int = 8000) -> str:
-    """Visible text of one public web page. Best effort; returns '' on failure."""
+    """Read the same public HTTP(S) subset supported by a page audit."""
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        raw = urllib.request.urlopen(req, timeout=12).read(800_000).decode("utf-8", "ignore")
-    except Exception:
+        page = fetch(url)
+        return extract(page.text, page.url).text[:limit] if page.status == 200 else ""
+    except (InvalidURL, ReadError):
         return ""
-    raw = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", raw)
-    text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", raw))
-    return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
 class Competitor(BaseModel):

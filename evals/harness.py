@@ -143,7 +143,7 @@ class FakeBrowser:
         pass
 
     def _url(self, key: str) -> str:
-        return self.base if key == "home" else self.base + key
+        return self.base + {"home": "", "confirmed": "order"}.get(key, key)
 
     def goto(self, url: str):
         self.cur = "home"
@@ -186,7 +186,7 @@ def run_customer(name: str, root: Path, family: str = "Claude") -> RunRecord:
     p = {**sc["persona"], "model": family, "memory": ""}
     pages = store(sc["price"])
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(customer, "BrowserSession", lambda: FakeBrowser(pages, STORE_URL))
+        mp.setattr(customer, "BrowserSession", lambda home: FakeBrowser(pages, home))
         host = customer._OneCustomer(p, STORE_URL, "today, normal times", "new: free shipping over $40 (was $75)",
                                      root / "shots" / name, lambda cid, step: None, customer.MAX_STEPS, "")
         spec = customer.customer_subagent(p, host)

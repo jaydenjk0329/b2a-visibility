@@ -35,6 +35,7 @@ def made_up_view(sid="s1", rnd=0, evals=None):
 @pytest.fixture
 def local_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(memory, "FILE", tmp_path / "memory_store.json")
+    monkeypatch.setattr(memory, "EXTRA_FILE", tmp_path / "memory_store_extra.json")
     monkeypatch.setattr(memory, "_store", None)
     monkeypatch.setattr(mongo, "enabled", lambda: False)
     monkeypatch.setattr(mongo, "can_embed", lambda: True)

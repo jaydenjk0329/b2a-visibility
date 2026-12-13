@@ -177,7 +177,7 @@ class SimJob:
             try:
                 from .models import persona_models
                 ev = self.think("step", "Adding AI shopping agents", "one per model family, sent on a user's errand")
-                agents = session.agent_shoppers(i["name"], i.get("offer", ""), list(persona_models()))
+                agents = session.agent_shoppers(i["name"], i.get("offer", ""), list(persona_models()), i.get("buyer_prompt", ""))
                 self.personas += agents
                 self.think_done(ev, " · ".join(f"{a['name']} ({a.get('model', '')})" for a in agents) or "none available")
             except Exception as e:
@@ -597,6 +597,7 @@ def _row(d: dict) -> dict:
             people += 1
     i = d["input"]
     return {"id": d["id"], "name": i.get("name") or _host(i["url"]), "host": _host(i["url"]), "status": d["status"],
+            "audit_id": i.get("audit_id"), "url": i["url"],
             "round": d.get("round", 0), "context": i.get("context", ""), "world": i.get("world", ""),
             "bought": bought, "of": people, "agents_bought": a_bought, "agents_of": len(agents & set(d.get("decisions") or {})), "buy_rate": (d.get("summary") or {}).get("buy_rate")}
 

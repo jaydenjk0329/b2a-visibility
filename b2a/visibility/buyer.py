@@ -1,0 +1,304 @@
+"""Inspectable English-language shopping signals, deliberately separate from live answers."""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal, InvalidOperation
+
+from .extract import clean
+
+MONEY = r"(?:(?:[$€£¥]|\b(?:USD|GBP|EUR|CAD|AUD|JPY)\s+)\s*\d+(?:,\d+)*(?:\.\d+)?|\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:USD|GBP|EUR|CAD|AUD|JPY|dollars?|euros?|pounds?)\b)"
+PRICE = re.compile(MONEY, re.I)
+BUDGET = re.compile(
+    r"\b(under|below|less than|up to|no more than|at most|budget(?: of)?|within|max(?:imum)?(?: of)?)\s*("
+    + MONEY
+    + ")",
+    re.I,
+)
+MEASURE = r"\d+(?:[.,]\d+)?\s*[-–]?\s*(?:inches|inch|in\b|cm|mm|hours?|hrs?|minutes?|days?|months?|years?|kg|mg|ml|lb[s]?|oz|liters?|litres?|gb|tb|mah|users?|seats?|people|watts?|l\b|g\b|%)"
+AUDIENCE = re.compile(
+    r"\b(?:built|made|designed|ideal|intended|best|perfect|great|recommended|suited|tailored|created|useful|especially)\s+for\s+"
+    r"(?!everyone\b|anyone\b|all\b|you\b|the best\b|life\b|free\b|every\b)[\w-]+(?:\s+[\w-]+){0,6}"
+    r"|\b(?:for|helps)\s+(?:commuters|developers|designers|freelancers|photographers|founders|students|parents|teachers|teams|runners|athletes|small businesses|agencies|startups|professionals|travelers|cyclists)\b",
+    re.I,
+)
+COMPARISON = re.compile(
+    r"\b(?:unlike|compared (?:with|to)|instead of|trade[- ]?offs?|alternative to|opposed to|better for|versus|vs\.?|less expensive|more (?:durable|efficient)|not (?:ideal|recommended|designed) for|(?:lighter|quieter|cheaper|faster|longer|smaller|wider|heavier) than|choose .{1,50} if)\b",
+    re.I,
+)
+DETAIL = re.compile(
+    r"\b(?:"
+    + MEASURE
+    + r"|fits?\s+\d|compatible with|supports?\s+\w+|includes?\s+\w+|made (?:from|of)|materials?|integrates? with|capacity|unlimited|offline|waterproof|specifications?)",
+    re.I,
+)
+PROOF = re.compile(
+    r"\b(?:we (?:tested|measured|surveyed)|(?:lab|field)[ -]test(?:ed|s)?|benchmark(?:ed|s)?|case stud(?:y|ies)|trial results|according to|methodology|test (?:results|report|protocol)|certifi(?:ed|cation)|verified by|independently tested|research by|measured (?:at|by|under)|based on \d+)\b",
+    re.I,
+)
+QUANTITY = re.compile(
+    r"\b(?:\d+(?:[.,]\d+)?\s*%|"
+    + MEASURE
+    + r"|\d+\s*(?:trials|tests|participants|samples|customers|cycles|reviews|runs)\b)",
+    re.I,
+)
+PURCHASE = re.compile(
+    r"\b(?:add to (?:cart|bag|basket)|buy now|check ?out|order now|book now|sign up|start (?:your |a )?(?:free )?trial|get a quote|request (?:a )?demo|subscribe|download|try (?:it )?free|join now|get started|contact us)\b",
+    re.I,
+)
+STOCK = re.compile(
+    r"\b(?:in stock|out of stock|sold out|pre[- ]?order|backorder|available (?:now|today|for)|ships? (?:within|in|by|from)|\d+ left)\b",
+    re.I,
+)
+TERMS = re.compile(
+    r"\b(?:free returns?|returns? (?:within|accepted|allowed|for|up to)|(?:\d+[- ]days?|no) (?:money.back|refunds?|returns?)|final sale|warranty|cancel (?:any ?time|within)|no subscription|no credit card|money.back|refunds? (?:within|for)|no refunds?|non[- ]refundable|cancellation (?:fee|within))\b",
+    re.I,
+)
+DELIVERY = re.compile(
+    r"\b(?:free (?:standard )?(?:shipping|delivery)|delivery (?:in|within|from|to)|pick[- ]?up (?:in|at|available)|ships? (?:in|to|within|from|by)|shipping (?:in|to|costs?|within|from)|\d+[-– ](?:\d+ )?business days?)\b",
+    re.I,
+)
+SOFTWARE = re.compile(
+    r"\b(?:saas|per (?:seat|user)|software|api access|free trial|web app|macos|integrations?|developer tools|ios app|workflow automation|desktop app)\b",
+    re.I,
+)
+
+
+def clip(text: str, match: re.Match, length: int = 155) -> str:
+    start = max(0, match.start() - 55)
+    stop = min(len(text), max(start + length, match.end() + 22))
+    return ("…" if start else "") + text[start:stop].strip() + ("…" if stop < len(text) else "")
+
+
+def find(pattern, text: str) -> str:
+    match = pattern.search(text)
+    return clip(text, match) if match else ""
+
+
+def classify(text: str, data: dict, entities: list[str], count: int) -> str:
+    if (
+        count
+        or data.get("item_id")
+        or (STOCK.search(text) and PRICE.search(text))
+        or re.search(r"\badd to (cart|basket|bag)\b", text, re.I)
+    ):
+        return "product"
+    if set(entities) & {"softwareapplication", "webapplication", "mobileapplication"} or SOFTWARE.search(
+        text
+    ):
+        return "software"
+    if set(entities) & {"localbusiness", "service", "restaurant"} or re.search(
+        r"\b(appointment|book now|service area|schedule a|request a quote|reservations?)\b", text, re.I
+    ):
+        return "service"
+    if data.get("draft_price") or (DELIVERY.search(text) and TERMS.search(text)):
+        return "product"
+    return "website"
+
+
+def questions(
+    name: str, kind: str, text: str, data: dict, diff: str, evidence: str, audience: str
+) -> list[dict]:
+    """Related buyer questions and where each can be answered on this page."""
+    price = find(PRICE, text) or find(
+        re.compile(
+            r"\b(?:free (?:plan|tier|trial)|request a quote|contact (?:sales|us) for pricing|free to use)\b",
+            re.I,
+        ),
+        text,
+    )
+    if not price and data.get("price") and data.get("currency"):
+        price = clean(f"Offer metadata · {data['price']} {data['currency']}")
+    rows = [
+        ("Use case", f"Who is {name} designed for?", audience),
+        ("Cost", "What will I pay and how often?", price),
+        ("Comparison", "When would I choose it over an alternative?", diff),
+        ("Evidence", "How can I check the claims?", evidence),
+    ]
+    if kind == "product":
+        rows += [
+            (
+                "Availability",
+                "Can I buy this version now?",
+                find(STOCK, text)
+                or ("Offer metadata · " + data["availability"] if data.get("availability") else ""),
+            ),
+            ("Delivery", "How much is shipping or when can I pick it up?", find(DELIVERY, text)),
+            ("After purchase", "Can I return it or get a repair?", find(TERMS, text)),
+        ]
+    elif kind == "software":
+        rows += [
+            (
+                "Compatibility",
+                "Which tools and platforms work with it?",
+                find(
+                    re.compile(
+                        r"\b(?:integrates? with|available (?:on|for)|works with|iOS|Windows|macOS|Linux|Android|supports?)\b",
+                        re.I,
+                    ),
+                    text,
+                ),
+            ),
+            (
+                "Billing",
+                "What happens at renewal or if I cancel?",
+                find(TERMS, text)
+                or find(re.compile(r"\b(?:billed annually|per month|auto[- ]?renews?)\b", re.I), text),
+            ),
+        ]
+    elif kind == "service":
+        rows += [
+            (
+                "Coverage",
+                "Where or when is it available?",
+                find(
+                    re.compile(
+                        r"\b(?:serving|based in|locations?|open (?:daily|from)|(?:am|pm)\s*(?:-|to)|service area|virtual|online appointments)\b",
+                        re.I,
+                    ),
+                    text,
+                ),
+            ),
+            (
+                "Terms",
+                "Is a deposit required or can I cancel?",
+                find(TERMS, text) or find(re.compile(r"\bdeposit\b", re.I), text),
+            ),
+        ]
+    rows.append(("Next step", "How do I get started?", find(PURCHASE, text)))
+    return [{"topic": topic, "question": q, "evidence": ev} for topic, q, ev in rows]
+
+
+def _amount(s: str):
+    number = re.search(r"\d+(?:,\d+)*(?:\.\d+)?", s)
+    if not number:
+        return None
+    digits = number[0]
+    if "," in digits and not re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", digits):
+        return None
+    try:
+        return Decimal(digits.replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
+def _currency(s: str) -> str:
+    unit = re.sub(r"[\s\d,.]", "", s).upper()
+    return {
+        "€": "EUR",
+        "£": "GBP",
+        "¥": "JPY",
+        "EUROS": "EUR",
+        "EURO": "EUR",
+        "POUND": "GBP",
+        "POUNDS": "GBP",
+        "DOLLAR": "$",
+        "DOLLARS": "$",
+    }.get(unit, unit)
+
+
+def visible_prices(text: str) -> dict:
+    values = {}
+    for m in PRICE.finditer(text):
+        if re.search(
+            r"\b(?:tax|sales tax|shipping|delivery|save|fees?|discount|orders over|orders above)\s*[:+]?\s*$",
+            text[max(0, m.start() - 30) : m.start()],
+            re.I,
+        ):
+            continue
+        values[_amount(m[0]), _currency(m[0])] = m[0]
+        if len(values) >= 12:
+            break
+    return values
+
+
+def price_discrepancy(text: str, data: dict) -> str:
+    """One displayed amount and one structured offer disagree."""
+    if not data.get("price") or not data.get("currency"):
+        return ""
+    visible = visible_prices(text)
+    if len(visible) == 1:
+        (amount, unit), label = next(iter(visible.items()))
+        if (amount is not None and amount != _amount(data["price"])) or (
+            unit != "$" and unit != data["currency"].upper()
+        ):
+            return f"Visible price · {label}. Offer metadata · {data['price']} {data['currency']}. Verify the selected option and any discount."
+    return ""
+
+
+def _price_match(budget: re.Match, text: str, data: dict) -> tuple[str, str]:
+    cap = _amount(budget[2])
+    symbol = _currency(budget[2])
+    values = visible_prices(text)
+    if mismatch := price_discrepancy(text, data):
+        return "review", mismatch
+    if len(values) > 1:
+        return "review", "Several prices appear on the page. Check the selected option and billing period."
+    if data.get("price") and data.get("currency"):
+        if not re.fullmatch(r"\d+(?:\.\d+)?", data["price"]):
+            return "review", "Confirm the amount and currency in the offer metadata."
+        values = {None: clean(f"{data['price']} {data['currency']}")}
+    if not values:
+        return "missing", "No item price was found."
+    price = next(iter(values.values()))
+    amount = _amount(price)
+    if (
+        amount is None
+        or cap is None
+        or _currency(price) != symbol
+        and not (symbol == "$" and _currency(price) == "USD")
+    ):
+        return "review", f"Confirm the currency and amount shown as {price}."
+    fits = amount < cap if budget[1].lower() in {"under", "below", "less than"} else amount <= cap
+    return (
+        "found" if fits else "conflict"
+    ), f"Listed price {price}. Check fees, billing period and the final total separately."
+
+
+_STOP = set(
+    """i me please best top find get recommend show buy my want need help looking that with for from the and under over less than into can would should could which what where how about have does will good priced who our are your like only you their them that has these without within something any out budget must per not use more least fits fit for up there options another first works work compare have product products offer offers there this including much shop choose want costs cost take make needs takes give some also comes around look able prefer comes before price give affordable make""".split()
+)
+
+
+def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
+    """Flag literal matches only. Never turn a word match into a purchase verdict."""
+    rows = []
+    rest = prompt
+    if budget := BUDGET.search(prompt):
+        state, evidence = _price_match(budget, text, data)
+        rows.append({"label": budget[0], "state": state, "evidence": evidence})
+        rest = rest.replace(budget[0], " ")
+    # Keep numbers with their units and protect explicit multi-word requirements.
+    phrases = re.compile(
+        r'["“]([^"”]{2,65})["”]|(?:\b(?:no|without|free|not)\s+[\w-]+)|(?:\b' + MEASURE + r")", re.I
+    )
+    needs = []
+    for match in phrases.finditer(rest):
+        needs.append(match[1] or match[0])
+    rest = phrases.sub(" ", rest)
+    needs += [x for x in re.findall(r"[\w]+(?:-[\w]+)*", rest) if len(x) > 2 and x.lower() not in _STOP]
+    for need in list(dict.fromkeys(x.lower() for x in needs))[:10]:
+        chunks = re.findall(r"\d+(?:\.\d+)?|[^\W\d]+|%", need)
+        if not chunks:
+            continue
+        pattern = r"[\s\-–]*".join(
+            r"(?:inches|inch|in|[\"″])" if p in {"in", "inches", "inch"} else re.escape(p) for p in chunks
+        )
+        if need.isalpha() and len(need) >= 4 and not need.endswith("s"):
+            pattern += "s?"
+        match = re.search(r"(?<!\w)" + pattern + r"(?!\w)", text, re.I)
+        state, evidence = "missing", "No exact wording found. Check for synonyms."
+        if match:
+            before = text[max(0, match.start() - 28) : match.start()]
+            negated = re.search(
+                r"\b(?:not|no|without|never|isn’t|isn't|doesn’t|doesn't)\s+(?:\w+\s+){0,2}$", before, re.I
+            )
+            after = text[match.end() : match.end() + 35]
+            negated = negated or re.match(
+                r"\s+(?:is |are )?(?:excluded|unavailable|not\s+(?:included|offered|supported|available))\b",
+                after,
+                re.I,
+            )
+            state, evidence = ("review" if negated else "found"), clip(text, match)
+        rows.append({"label": need, "state": state, "evidence": evidence})
+    return rows

@@ -282,7 +282,8 @@ class DirectorJob(SimJob, customer.Host):
         missing = [m for m in fams if m not in have]
         if missing:
             first = len(have) + 1
-            made = _stub_agents(missing, len(have)) if self.stub else session.agent_shoppers(self.inp["name"], self.inp.get("offer", ""), missing)
+            made = _stub_agents(missing, len(have)) if self.stub else session.agent_shoppers(
+                self.inp["name"], self.inp.get("offer", ""), missing, self.inp.get("buyer_prompt", ""))
             for i, a in enumerate(made):
                 have[a["model"]] = {**a, "id": f"a{first + i}"}
             self.personas = list(have.values()) + self._people()

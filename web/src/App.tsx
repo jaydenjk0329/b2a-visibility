@@ -1,79 +1,118 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
+import { BookOpen, History as HistoryIcon, ScanLine, UsersRound } from "lucide-react";
 import type { Job } from "./types";
-import { Start, type StartInput } from "./Start";
-import { Dashboard } from "./Dashboard";
-import { SimView } from "./Simulate";
-import { Sidebar } from "./Sidebar";
-import { Memory } from "./Memory";
-import { PrintReport } from "./Print";
-import { PersonaPage } from "./PersonaPage";
+import { Start } from "./Start";
 import { ZoomRoot } from "./Lightbox";
+import { base, useResource, type Settings } from "./workspace/model";
+import { Loading, Unavailable } from "./workspace/UI";
+import { History } from "./workspace/History";
+import { Method } from "./workspace/Method";
 
-type View = { kind: "start" } | { kind: "job"; id: string } | { kind: "sim"; id: string } | { kind: "memory" } | { kind: "print"; id: string } | { kind: "persona"; id: string; pid: string };
+const Audit = lazy(() => import("./workspace/Audit"));
+const Shoppers = lazy(() => import("./workspace/Shoppers"));
+const Dashboard = lazy(() => import("./Dashboard").then((m) => ({ default: m.Dashboard })));
+const SimView = lazy(() => import("./Simulate").then((m) => ({ default: m.SimView })));
+const Memory = lazy(() => import("./Memory").then((m) => ({ default: m.Memory })));
+const PrintReport = lazy(() => import("./Print").then((m) => ({ default: m.PrintReport })));
+const PersonaPage = lazy(() => import("./PersonaPage").then((m) => ({ default: m.PersonaPage })));
 
-function fromHash(): View {
-  const h = location.hash;
-  if (h.startsWith("#print=")) return { kind: "print", id: h.slice(7) };
-  if (h === "#memory") return { kind: "memory" };
-  if (h.startsWith("#job=")) return { kind: "job", id: h.slice(5).split("&")[0] };
-  if (h.startsWith("#sim=")) {
-    const [id, ...rest] = h.slice(5).split("&");
-    const pid = rest.find((x) => x.startsWith("p="))?.slice(2);
-    return pid ? { kind: "persona", id, pid } : { kind: "sim", id };
-  }
-  return { kind: "start" };
+function getRoute() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const key = [...params.keys()][0] || "new";
+  const id = params.get(key) || "";
+  const pid = params.get("p") || "";
+  const valid = /^[\w-]{0,100}$/;
+  return {
+    key: valid.test(id) && valid.test(pid) ? key : "invalid",
+    id,
+    pid,
+    tab: params.get("tab") || "",
+    url: params.get("url") || "",
+  };
+}
+const nav = [
+  { id: "new", label: "New audit", icon: ScanLine },
+  { id: "history", label: "History", icon: HistoryIcon },
+  { id: "shoppers", label: "Shopper tests", icon: UsersRound },
+];
+
+function Header({ page }: { page: string }) {
+  const active = ["sim", "memory", "job"].includes(page) ? "shoppers" : page;
+  return (
+    <header className="top-bar">
+      <div className="sl-width">
+        <a href="#new" className="brand">
+          <img src="/icon.svg" alt="" width="36" height="36" />
+          Shortlist
+        </a>
+        <nav aria-label="Main">
+          {nav.map(({ id, label, icon: Icon }) => (
+            <a href={`#${id}`} key={id} aria-current={active === id ? "page" : undefined}>
+              <Icon size={17} />
+              {label}
+            </a>
+          ))}
+        </nav>
+        <a href="#method" className="guide-link" aria-current={page === "method" ? "page" : undefined}>
+          <BookOpen size={17} />
+          How it works
+        </a>
+      </div>
+    </header>
+  );
+}
+
+function JobView({ id }: { id: string }) {
+  const job = useResource<Job>(`/api/jobs/${id}`);
+  if (job.error) return <Unavailable error={job.error} retry={job.retry} />;
+  return job.data ? <Dashboard job={job.data} /> : <Loading />;
 }
 
 export function App() {
-  const [view, setView] = useState<View>(fromHash);
-  const [job, setJob] = useState<Job | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
+  const [route, setRoute] = useState(getRoute);
+  const settings = useResource<Settings>(base + "/settings");
+  const { key, id, pid, tab, url } = route;
   useEffect(() => {
-    const on = () => { const v = fromHash(); if (v.kind !== "start" || !location.hash) setView(v); };
-    addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
+    const change = () => setRoute(getRoute());
+    addEventListener("hashchange", change);
+    return () => removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    if (view.kind === "job") history.replaceState(null, "", `#job=${view.id}`);
-    else if (view.kind === "sim") history.replaceState(null, "", `#sim=${view.id}`);
-    else if (view.kind === "memory") history.replaceState(null, "", "#memory");
-    else if (view.kind === "print") return;
-    else if (view.kind === "persona") { if (location.hash !== `#sim=${view.id}&p=${view.pid}`) history.replaceState(null, "", `#sim=${view.id}&p=${view.pid}`); }
-    else history.replaceState(null, "", location.pathname);
-  }, [view]);
+    document.title = `Shortlist · ${({ new: "AI visibility audit", method: "How it works", history: "History", audit: "Audit report", memory: "Panel memory" } as Record<string, string>)[key] || "Shopper tests"}`;
+    window.scrollTo(0, 0);
+  }, [key, id, pid]);
 
-  useEffect(() => {
-    if (view.kind !== "job") return;
-    fetch(`/api/jobs/${view.id}`).then((r) => r.json()).then(setJob).catch(() => {});
-  }, [view]);
-
-  async function go(b: StartInput) {
-    setErr(null);
-    const r = await fetch("/api/sims", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) });
-    if (!r.ok) { setErr("Describe your product in a sentence or two (at least 10 characters)."); return; }
-    setView({ kind: "sim", id: (await r.json()).id });
+  if (key === "print" && id)
+    return (
+      <Suspense fallback={<Loading />}>
+        <PrintReport id={id} />
+      </Suspense>
+    );
+  const legacy = ["sim", "memory", "job"].includes(key);
+  const config = settings.data;
+  function content() {
+    if (key === "new") return <Start key={url} initialURL={url} />;
+    if (key === "history") return <History />;
+    if (key === "memory") return <Memory />;
+    if (key === "job" && id) return <JobView id={id} />;
+    if (key === "sim" && id)
+      return pid ? <PersonaPage key={id + pid} simId={id} pid={pid} /> : <SimView key={id} id={id} />;
+    if (!config)
+      return settings.error ? <Unavailable error={settings.error} retry={settings.retry} /> : <Loading />;
+    if (key === "method") return <Method settings={config} />;
+    if (key === "audit" && id) return <Audit key={id} id={id} tab={tab} settings={config} />;
+    if (key === "shoppers") return <Shoppers key={id} id={id} settings={config} />;
+    return <Unavailable error="This view is unavailable. Check the link or start a new audit." />;
   }
-
-  if (view.kind === "print") return <PrintReport id={view.id} />;
-
   return (
-    <div className="flex min-h-screen">
-      <Sidebar current={view.kind === "sim" || view.kind === "persona" ? view.id : undefined} view={view.kind} go={(v) => setView(v)} />
-      <main className="min-w-0 flex-1">
-        {/* phones and tablets: the sidebar is hidden below lg, so keep a way home and to memory (found by /qa) */}
-        <nav className="sticky top-0 z-30 flex items-center gap-4 border-b border-white/10 bg-[var(--card)] px-4 py-2.5 text-[14px] lg:hidden">
-          <a href="#" onClick={(e) => { e.preventDefault(); setView({ kind: "start" }); }} className="flex items-center gap-2 font-semibold"><img src="/icon.svg" alt="" className="h-7 w-7" />Will Agents Buy?</a>
-          <a href="#memory" onClick={(e) => { e.preventDefault(); setView({ kind: "memory" }); }} className="ml-auto text-white/70">Panel memory</a>
-        </nav>
-        {err && <div className="mx-auto mt-4 max-w-2xl rounded-xl border border-[#f2675b]/40 bg-[#f2675b]/10 px-4 py-2 text-center text-[13px] text-[#f59a90]">{err}</div>}
-        {view.kind === "start" && <Start onGo={go} onOpen={(id) => setView({ kind: "sim", id })} />}
-        {view.kind === "sim" && <SimView key={view.id} id={view.id} />}
-        {view.kind === "memory" && <Memory />}
-        {view.kind === "persona" && <PersonaPage key={view.id + view.pid} simId={view.id} pid={view.pid} />}
-        <ZoomRoot />
-        {view.kind === "job" && (job && job.id === view.id ? <Dashboard job={job} /> : <div className="grid h-[60vh] place-items-center font-mono text-white/40">loading…</div>)}
+    <>
+      <div className="workspace">
+        <Header page={key} />
+      </div>
+      <main className={legacy ? "legacy-view" : "workspace sl-main"}>
+        <Suspense fallback={<Loading />}>{content()}</Suspense>
+        {legacy && <ZoomRoot />}
       </main>
-    </div>
+    </>
   );
 }

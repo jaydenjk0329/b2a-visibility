@@ -1,0 +1,96 @@
+"""Single-workspace history. Store extracted evidence, never fetched HTML or keys."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+from .audit import Brief
+
+DATABASE = Path(__file__).resolve().parents[2] / "runs" / "visibility.sqlite3"
+
+
+@contextmanager
+def _database():
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DATABASE, timeout=10)
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS audits (
+            id TEXT PRIMARY KEY, target TEXT NOT NULL, created_at TEXT NOT NULL,
+            summary TEXT NOT NULL, report TEXT NOT NULL)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS by_target ON audits(target, created_at DESC)")
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def subject(brief: Brief):
+    return brief.url or "draft:" + brief.name.casefold()
+
+
+def _row(report):
+    return {k: report[k] for k in ("id", "created_at", "title", "domain", "url", "kind", "summary")} | {
+        "prompt": report["brief"]["prompt"],
+        "answers": len(report["answers"]),
+        "completed": len(report["completed"]),
+    }
+
+
+def save(report: dict):
+    brief = Brief(**report["brief"])
+    key = subject(brief)
+    with _database() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not brief.previous_id or brief.url:
+            previous = conn.execute(
+                "SELECT id FROM audits WHERE target=? ORDER BY created_at DESC LIMIT 1", (key,)
+            ).fetchone()
+            if previous and not brief.previous_id:
+                report["brief"]["previous_id"] = previous[0]
+            elif previous and brief.url and previous[0] != brief.previous_id:
+                # Preserve the previous live baseline when publishing a draft
+                # or continuing work from an older revision of the same page.
+                report["previous_live_id"] = previous[0]
+        conn.execute(
+            "INSERT INTO audits VALUES (?,?,?,?,?)",
+            (report["id"], key, report["created_at"], json.dumps(_row(report)), json.dumps(report)),
+        )
+    return report
+
+
+def history():
+    with _database() as conn:
+        return [json.loads(r[0]) for r in conn.execute("SELECT summary FROM audits ORDER BY created_at DESC")]
+
+
+def _get(conn, audit_id):
+    row = conn.execute("SELECT report FROM audits WHERE id=?", (audit_id,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def get(audit_id):
+    with _database() as conn:
+        return _get(conn, audit_id)
+
+
+def update(audit_id, fn):
+    # Serialize short read-modify-write operations. No network calls in a transaction.
+    with _database() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        report = _get(conn, audit_id)
+        if report is None:
+            return None
+        fn(report)
+        conn.execute(
+            "UPDATE audits SET report=?, summary=? WHERE id=?",
+            (json.dumps(report), json.dumps(_row(report)), audit_id),
+        )
+        return report
+
+
+def delete(audit_id):
+    with _database() as conn:
+        return conn.execute("DELETE FROM audits WHERE id=?", (audit_id,)).rowcount > 0

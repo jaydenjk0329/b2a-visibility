@@ -1,8 +1,8 @@
 # One container: the API + the built web app + Chromium for the customers' browsing.
-# Build:  docker build -t customer-sim .        Run: see deploy/docker-compose.yml
+# Run the local workspace with docker compose up --build.
 
 # ---- web app ----
-FROM node:20-slim AS web
+FROM node:24-bookworm-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
