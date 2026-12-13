@@ -208,6 +208,12 @@ def visible_prices(text: str) -> dict:
             re.I,
         ):
             continue
+        if re.match(
+            r"^\s+(?:(?:standard|flat[- ]rate)\s+)?(?:shipping|delivery)(?:\s+(?:fee|charge))?\s*(?:[.,;!]|$)",
+            text[m.end() :],
+            re.I,
+        ):
+            continue
         values[_amount(m[0]), _currency(m[0])] = m[0]
         if len(values) >= 12:
             break
@@ -332,6 +338,8 @@ def _price_match(budget: re.Match, text: str, data: dict, prompt: str) -> tuple[
     cap = _amount(budget[2])
     symbol = _currency(budget[2])
     values = visible_prices(text)
+    if data.get("ambiguous"):
+        return "review", "Several offers are present. Verify the selected price, seller and variant."
     if mismatch := price_discrepancy(text, data):
         return "review", mismatch
     if len(values) > 1:

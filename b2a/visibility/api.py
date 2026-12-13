@@ -34,6 +34,13 @@ def _present(report):
         "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
         "metrics": benchmark.metrics(report["answers"]),
         "rounds": geo.rounds(report),
+        "coverage_version": geo.key(
+            [
+                report.get("benchmark"),
+                report.get("research", {}).get("id"),
+                [a["id"] for a in report["answers"]],
+            ]
+        ),
         "suggested_questions": benchmark.suggestions(report),
     }
 
@@ -307,6 +314,20 @@ def compare_organic(audit_id: str, answer_id: str, body: geo.Organic):
 @router.delete("/audits/{audit_id}/answers/{answer_id}/organic")
 def remove_organic(audit_id: str, answer_id: str):
     return _required(storage.update(audit_id, lambda r: _answer(r, answer_id).pop("organic", None)))
+
+
+@router.get("/audits/{audit_id}/coverage")
+def question_coverage(audit_id: str, group: str = "", round_id: str = geo.FIRST):
+    snapshot = report(audit_id)
+    selected = None
+    if group:
+        selected = next(
+            (g for g in snapshot["metrics"]["groups"] if g["key"] == group and g["round_id"] == round_id),
+            None,
+        )
+        if selected is None:
+            raise HTTPException(404, "These answers changed. Refresh the report and choose a model.")
+    return optimization.coverage(snapshot, selected)
 
 
 @router.get("/audits/{audit_id}/answers/{answer_id}/opportunity")

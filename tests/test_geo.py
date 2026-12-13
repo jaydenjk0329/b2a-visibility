@@ -279,3 +279,164 @@ def test_geo_example_uses_real_pipeline_is_read_only(client):
     assert a["review"]["verdict"] == "against" and a["experiment"]["evidence"]
     assert client.get(path + "/answers/" + a["id"] + "/opportunity").status_code == 200
     assert client.post(path + "/answers", json=BASELINE).status_code == 404
+
+
+def test_editorial_signals_and_disclosure_are_advisory():
+    repeated = "The bags meet the same exact criteria for a large computer and a set of cycling accessories. "
+    markup = (
+        """<!doctype html><html><head><title>Miracle cure!! Backpack Backpack Backpack</title>
+        <script type="application/ld+json">{"@type":"Article","author":{"@type":"Person","name":"Taylor"},
+          "datePublished":"2025-02-12","dateModified":"2023-08-21","reviewedBy":{"name":"R. Editor"}}</script>
+        </head><body><h1>Field test</h1><a href="/authors/taylor" rel="author">Taylor</a>
+        <p>We tested 12 samples. The lining stayed dry.</p>
+        <p>Taylor said “The lining stayed dry for an hour.”</p>
+        <a href="https://research.example/results">Test results</a>
+        <p>We used AI to translate the transcript.</p><img data-src="/cover.jpg">
+        <img src="/art.jpg" alt=""><img src="/bag.jpg" alt="The bag in a spray test">
+        <p>"""
+        + repeated * 3
+        + "</p></body></html>"
+    )
+    result = analyze(Brief(url=SITE), network.Page(SITE, 200, markup.encode()))
+    cues = {r["id"]: r for r in result["publisher"]}
+    assert cues["results"]["state"] == "located"
+    assert cues["byline"]["links"] == [
+        {"label": "Author profile", "url": "https://sunleaf.example/authors/taylor"}
+    ]
+    assert "Reviewer · R. Editor" in cues["byline"]["excerpts"]
+    assert "translate" in cues["disclosure"]["excerpts"][0]
+    assert cues["sources"]["links"][0]["url"] == "https://research.example/results"
+    assert "Taylor said" in cues["sources"]["excerpts"][0]
+    assert all(cues[key]["state"] == "review" for key in ("title", "media", "dates", "repetition"))
+    assert "1 of 3" in cues["media"]["excerpts"][0]
+    assert "1 use deferred" in cues["media"]["excerpts"][1]
+    assert len(result["checks"]) == 10
+
+
+def test_no_hidden_fake_byline_credit_or_automated_judgment():
+    markup = b"""<html><head><title>Backpack</title>
+    <script type="application/ld+json">{"@type":"Product","review":{"@type":"Review","author":"Buyer"}}</script>
+    </head><body><p hidden class="byline">Editor</p><p>Free returns. Supports AI integrations.</p><p>Price $100 for 16 liters.</p></body></html>"""
+    result = analyze(Brief(url=SITE), network.Page(SITE, 200, markup))
+    cues = {r["id"]: r for r in result["publisher"]}
+    for k in ["byline", "results", "disclosure"]:
+        assert not cues[k]["excerpts"] and cues[k]["state"] == "consider"
+    other = markup.replace(b"<html>", b'<html lang="fr">')
+    assert not analyze(Brief(url=SITE), network.Page(SITE, 200, other))["publisher"]
+
+
+def test_planned_vs_reported_queries_excludes_other_groups(client):
+    path = setup(client)
+    original = client.get(path).json()
+    first = client.get(path + "/coverage").json()
+    assert len(first["planned"]) >= 4 and first["observed"] == []
+    base = {**BASELINE, "queries": ["free returns", "free returns", "fits 16-inch laptop"]}
+    result = client.post(
+        path + "/import",
+        json={
+            "answers": [
+                base,
+                base,
+                {**base, "engine": "B", "queries": ["Other search"]},
+                {**base, "intent": "other", "queries": ["Private research"]},
+            ]
+        },
+    ).json()
+    group = result["metrics"]["groups"][-1]
+    params = {"group": group["key"], "round_id": group["round_id"]}
+    after = client.get(path + "/coverage", params=params).json()
+    assert after["planned"] == first["planned"]
+    assert [x["prompt"] for x in after["observed"]] == ["free returns", "fits 16-inch laptop"]
+    assert all(len(x["answers"]) == 2 for x in after["observed"])
+    assert after["observed"][0]["state"] == "terms"
+    assert "full-price" in after["observed"][0]["excerpts"][0]["quote"]
+    assert result["coverage_version"] != original["coverage_version"]
+    assert client.get(path + "/coverage", params={**params, "round_id": "other"}).status_code == 404
+    assert client.post(path + "/answers", json={**BASELINE, "queries": [""]}).status_code == 422
+    assert client.post(path + "/answers", json={**BASELINE, "queries": ["q"] * 21}).status_code == 422
+
+
+def test_coverage_preserves_contradictions_and_plurals(client):
+    project = client.post(
+        BASE + "/geo",
+        json={"brief": {**DRAFT, "description": "The Cedar bag fits a 16-inch laptop.", "price": "$95 USD"}},
+    ).json()
+    path = BASE + "/audits/" + project["id"]
+    questions = [
+        "Which bags fit a laptop?",
+        "Which bags fit a 16-inch laptop under $70?",
+        "Are these bags waterproof?",
+    ]
+    plan = {"brand": "Sunleaf", "questions": [{"prompt": q, "intent": "specific"} for q in questions]}
+    assert client.put(path + "/benchmark", json=plan).status_code == 200
+    checks = client.get(path + "/coverage").json()["planned"]
+    assert next(x for x in checks[0]["needs"] if x["label"] == "bags")["state"] == "found"
+    assert checks[1]["state"] == "conflict"
+    assert "waterproof" in checks[2]["action"]
+
+
+def test_saved_site_conditions_surface_even_when_main_page_is_terse(client):
+    path = BASE + "/audits/geo-example"
+    result = client.get(path + "/coverage").json()
+    last = result["planned"][-1]
+    assert last["state"] == "terms" and "Returns and exchanges" in last["action"]
+    assert any(e["role"] == "site" and "full-price" in e["quote"] for e in last["excerpts"])
+
+
+def test_async_offer_and_narrow_layout_do_not_mix_network_or_snapshot(monkeypatch):
+    seen = []
+
+    def reject(url, **kwargs):
+        seen.append(url)
+        raise network.ReadError("No remote reads.")
+
+    monkeypatch.setattr(network, "fetch", reject)
+    markup = b"""<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+    <body style="min-width:710px"><h1>Commuter bag</h1><p id="amount">$89</p>
+    <script>
+    setTimeout(()=>{document.querySelector('#amount').innerText='$200'},3000);
+    addEventListener('resize',()=>{if(innerWidth<400) {
+     document.querySelector('#amount').innerText='$10';
+     fetch('/narrow').catch(()=>{});
+    }});
+    throw Error('A broken widget');
+    </script></body></html>"""
+    page = network.Page(SITE, 200, markup)
+    rendered = network.render(page)
+    assert rendered.late_text and rendered.observation_ms >= 3000 and rendered.script_errors == 1
+    assert rendered.responsive_meta and rendered.narrow_overflow >= 320
+    assert "$200" in rendered.text and "$10" not in rendered.text
+    report = analyze(Brief(url=SITE, prompt="Find a bag under $100."), page, rendered=rendered)
+    render = next(r for r in report["checks"] if r["id"] == "render")
+    assert render["status"] == "partial" and "$200" in str(render["evidence"])
+    assert "uncaught" in str(render["evidence"])
+    assert next(s for s in report["publisher"] if s["id"] == "viewport")["state"] == "review"
+    assert not seen
+
+
+@pytest.mark.parametrize(
+    "display,offers,paused",
+    [
+        ("$200", {"price": "89", "priceCurrency": "USD"}, True),
+        ("$89", [{"price": "89", "priceCurrency": "USD"}, {"price": "110", "priceCurrency": "USD"}], True),
+        ("$89", {"price": "89.00", "priceCurrency": "USD"}, False),
+        ("$89. $12 shipping.", {"price": "89", "priceCurrency": "USD"}, False),
+    ],
+)
+def test_unresolved_budget_offer_not_scored(display, offers, paused):
+    import json
+
+    meta = json.dumps({"@type": "Product", "name": "Cedar bag", "offers": offers})
+    body = f'<h1>Cedar bag</h1><script type="application/ld+json">{meta}</script><p>{display}</p>'
+    page = network.Page(SITE, 200, body.encode())
+    report = analyze(
+        Brief(url=SITE, kind="product", prompt="Find a bag under $100."),
+        page,
+        network.Page("https://sunleaf.example/robots.txt", 200, b"User-agent: *\nAllow: /"),
+        network.Render(body, display),
+    )
+    assert report["method"] == 4
+    assert (report["summary"]["score"] is None) == paused
+    assert (report["needs"][0]["state"] == "review") == paused
+    if paused:
+        assert "seller" in next(c["hold"] for c in report["checks"] if c["id"] == "identity")

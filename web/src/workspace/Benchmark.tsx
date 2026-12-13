@@ -335,7 +335,15 @@ function ImportDialog({ report, close, update, busy }: DialogProps) {
   const template =
     promptsFor(plan)
       .map((q) =>
-        JSON.stringify({ ...q, engine: "", text: "", sources: [], search_setting: "unknown", context: "" })
+        JSON.stringify({
+          ...q,
+          engine: "",
+          text: "",
+          sources: [],
+          queries: [],
+          search_setting: "unknown",
+          context: "",
+        })
       )
       .join("\n") + "\n";
   async function open(file?: File) {

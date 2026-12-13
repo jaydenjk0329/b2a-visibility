@@ -82,6 +82,7 @@ export function AddAnswer({
   const [context, setContext] = useState(last?.context ?? "");
   const [text, setText] = useState("");
   const [refs, setRefs] = useState("");
+  const [queries, setQueries] = useState("");
   const [error, setError] = useState("");
   const web = mode === "web";
   async function submit(e: FormEvent) {
@@ -104,7 +105,18 @@ export function AddAnswer({
     try {
       if (web) await update("search", { ...body, provider });
       else
-        await update("answers", { ...body, engine, text, sources, search_setting: searchSetting, context });
+        await update("answers", {
+          ...body,
+          engine,
+          text,
+          sources,
+          search_setting: searchSetting,
+          context,
+          queries: queries
+            .split(/\r?\n/)
+            .map((q) => q.trim())
+            .filter(Boolean),
+        });
       close();
     } catch (e) {
       setError(message(e));
@@ -274,6 +286,23 @@ export function AddAnswer({
                   assistant.
                 </span>
               </label>
+              <details>
+                <summary>Did the assistant show its searches?</summary>
+                <label>
+                  Reported search queries <small>optional</small>
+                  <textarea
+                    rows={3}
+                    maxLength={12020}
+                    value={queries}
+                    onChange={(e) => setQueries(e.target.value)}
+                    placeholder="One search query per line"
+                  />
+                  <span>
+                    Use only searches actually shown for this reply. Leave out guesses and private details. Up
+                    to 20 queries.
+                  </span>
+                </label>
+              </details>
             </>
           )}
           <label>
@@ -405,7 +434,9 @@ export function AnswerEvidence({ answer: a, demo }: { answer: Answer; demo: bool
       )}
       {!!a.queries.length && (
         <div>
-          <strong>Searches reported by the provider</strong>
+          <strong>
+            {a.mode === "web" ? "Searches reported by the provider" : "Searches supplied with this reply"}
+          </strong>
           <ul className="evidence">
             {a.queries.map((q, i) => (
               <li key={i}>{q}</li>

@@ -1039,3 +1039,38 @@ def test_geo_draft_data_keeps_unknown_links_and_excludes_branded_queries(page):
     expect(pg.get_by_text("1 reply excluded", exact=False)).to_be_visible()
     tab(pg, "Answers")
     expect(pg.locator(".answer-card")).to_have_count(2)
+
+
+def test_geo_checks_planned_and_observed_searches_separately(page):
+    pg = page
+    api = start_geo(pg)
+    panel = pg.locator(".geo-coverage")
+    expect(panel).to_contain_text("These are planned buyer tests")
+    button(panel, "Page evidence").click()
+    expect(panel).to_contain_text("Narrow layout")
+    button(panel, "Reported searches").click()
+    expect(panel).to_contain_text("No reported searches")
+    button(pg, "Add reply").first.click()
+    dialog = pg.locator("dialog[open]").last
+    dialog.get_by_label("Assistant or model").fill("Assistant A")
+    dialog.get_by_label("Answer", exact=True).fill("Grove is my choice. https://news.example/test")
+    dialog.get_by_text("Did the assistant show its searches?").click()
+    dialog.get_by_label("Reported search queries").fill("commuter bag free returns\nreliable delivery")
+    button(pg, "Save answer").click()
+    expect(pg.locator(".geo-metrics")).to_be_visible()
+    button(panel, "Reported searches").click()
+    expect(panel).to_contain_text("commuter bag free returns")
+    expect(panel).to_contain_text("reliable delivery")
+    button(panel, "See associated replies").click()
+    expect(pg.locator("dialog[open]")).to_contain_text("Searches supplied with this reply")
+    pg.keyboard.press("Escape")
+    with pg.expect_download() as data:
+        button(panel, "Export evidence").click()
+    assert "reliable delivery" in data.value.path().read_text()
+    assert pg.request.get(api).json()["answers"][0]["queries"] == [
+        "commuter bag free returns",
+        "reliable delivery",
+    ]
+    for w in [320, 390, 640, 768, 1120]:
+        pg.set_viewport_size({"width": w, "height": 780})
+        no_overflow(pg)

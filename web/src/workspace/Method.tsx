@@ -71,8 +71,9 @@ export function Method({ settings }: { settings: Settings }) {
           The score summarizes on-page observations and the outside source you provide. Every assessed check
           has equal weight. We divide the points earned by the number assessed and express the result as a
           percentage, rounded to the nearest whole number. Fewer than four observations leave the page
-          unscored. Restrictions, unreadable crawl rules, stock concerns, buyer conflicts and potential
-          criticism in a supplied source can also pause a score. Check the evidence behind each flag.
+          unscored. Restrictions, unreadable crawl rules, price or stock conflicts, ambiguous offers with a
+          budget, buyer conflicts and potential criticism in a supplied source can also pause a score. Check
+          the evidence behind each flag.
         </p>
         <div className="scoring-pills">
           {(["pass", "partial", "gap", "unknown"] as const).map((status, i) => (

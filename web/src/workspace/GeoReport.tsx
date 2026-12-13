@@ -16,6 +16,7 @@ import {
   Search,
   UsersRound,
 } from "lucide-react";
+import { GeoCoverage } from "./GeoCoverage";
 import { AddAnswer } from "./Answers";
 import { Benchmark, type Seed } from "./Benchmark";
 import { AnswerDialog, RoundForm, SourceReview } from "./GeoDialogs";
@@ -789,14 +790,12 @@ export function Geo(props: GeoProps) {
     .map((r) => ({ reference: report, round: r, label: r.name, value: r.id }));
   if (previous && report.url && previous.url === report.url && previous.answers.length) {
     baselines.push(
-      ...[...previous.rounds]
-        .reverse()
-        .map((r) => ({
-          reference: previous,
-          round: r,
-          label: "Previous audit · " + r.name,
-          value: "prior-" + r.id,
-        }))
+      ...[...previous.rounds].reverse().map((r) => ({
+        reference: previous,
+        round: r,
+        label: "Previous audit · " + r.name,
+        value: "prior-" + r.id,
+      }))
     );
   }
   const baseline = baselines.find((b) => b.value === refId) ?? baselines[0];
@@ -1014,6 +1013,14 @@ export function Geo(props: GeoProps) {
             .
           </div>
         )}
+        <GeoCoverage
+          key={round.id + (group?.key || "")}
+          report={report}
+          group={group}
+          active={current}
+          open={view}
+          test={startAnswer}
+        />
         {!report.demo && current && baseline && (
           <RetestQueue
             reference={baseline.reference}

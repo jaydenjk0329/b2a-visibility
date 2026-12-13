@@ -224,6 +224,15 @@ def rendering(raw: Content, shown: Content | None, render: Render):
         missing.append("navigation links")
     changes = _offer_changes(raw, shown)
     issues = list(render.restrictions)
+    timing_notes = []
+    if render.late_text:
+        timing_notes.append(
+            "Visible text changed between the early and final browser samples. Verify the settled offer."
+        )
+    if render.script_errors:
+        timing_notes.append(
+            f"The replay recorded {render.script_errors} uncaught script error(s). Check the live browser console."
+        )
     if render.shadow_links:
         issues.append(
             f"Found {len(render.shadow_links)} link(s) inside open shadow DOM. Confirm they appear to the crawler."
@@ -243,6 +252,10 @@ def rendering(raw: Content, shown: Content | None, render: Render):
     details = [
         *("Offer changed · " + change for change in changes),
         *issues,
+        *timing_notes,
+        f"Observed for {render.observation_ms:,} ms after DOMContentLoaded. Later changes may be missed."
+        if render.observation_ms is not None
+        else "",
         f"Text in HTML · {len(raw.text):,} characters",
         f"Browser text · {len(shown.text):,} characters",
         f"Distinct links · {len(initial_links)} in HTML, {len(browser_links)} in the browser",

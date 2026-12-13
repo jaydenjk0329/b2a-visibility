@@ -18,7 +18,7 @@ Open [GEO projects](http://127.0.0.1:4620/#geo), the [fictional GEO walkthrough]
 
 ## Measure real answers
 
-[The GEO guide](docs/geo.md) walks through question design, free imports, optional provider runs, reviewing recommendations, identifying outside sources, comparing Google organic results, testing an edit and measuring matched retests. A mention, a citation and a recommendation each have their own denominator. Page readiness stays separate from all three.
+[The GEO guide](docs/geo.md) walks through checking evidence for planned questions and reported searches, free imports, optional provider runs, reviewing recommendations, identifying outside sources, comparing Google organic results, testing an edit and measuring matched retests. A mention, a citation and a recommendation each have their own denominator. Page readiness stays separate from all three.
 
 ## Investigate a page
 
@@ -47,7 +47,7 @@ The full audit checks the reader’s own `ShortlistAudit` permissions before con
 | Relevance | Related questions, buyer requirements, trade-offs, intended audience |
 | Trust | Evidence for claims, a supplied outside source, product and seller identity |
 
-A pass earns one point, a partial earns half, and a gap earns zero. The score is the percentage of available points earned. Unchecked items are excluded. Fewer than four assessed checks leave a report unscored. The score also pauses for blocked search crawlers, unverified public crawl rules, indexing or snippet restrictions, buyer conflicts, conflicting stock signals, an unavailable offer for a buyer or apparent criticism in a supplied article. Review the evidence and rerun to verify changes. Older reports retain their original scoring method.
+A pass earns one point, a partial earns half, and a gap earns zero. The score is the percentage of available points earned. Unchecked items are excluded. Fewer than four assessed checks leave a report unscored. The score also pauses for blocked search crawlers, unverified public crawl rules, indexing or snippet restrictions, buyer conflicts, inconsistent prices, ambiguous offers with a budget, conflicting stock signals, an unavailable offer for a buyer or apparent criticism in a supplied article. Review the evidence and rerun to verify changes. Older reports retain their original scoring method.
 
 **The score measures evidence coverage.** It cannot establish indexing, ranking, recommendations or conversion. English copy checks use rules that can miss nuance. A partial browser replay can miss late or third-party content. Inspect the excerpts and compare like-for-like inputs. A blocked page or missing price may matter more than several passing checks.
 

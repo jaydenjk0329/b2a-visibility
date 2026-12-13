@@ -312,6 +312,7 @@ def geo_example():
         "considered",
         [guide],
     )
+    objection["queries"] = ["waterproof commuter backpack 16-inch", "returns full-price commuter bags"]
     objection["organic"] = geo.organic_comparison(
         objection,
         geo.Organic(recorded="2026-06-02", market="US · English", urls=[DEMO.url, test, review, competitor]),

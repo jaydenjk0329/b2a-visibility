@@ -113,6 +113,15 @@ export interface Row extends Snapshot {
 }
 export interface Report extends Snapshot {
   rounds: Round[];
+  coverage_version: string;
+  publisher?: {
+    id: string;
+    title: string;
+    action: string;
+    state: "review" | "located" | "consider";
+    excerpts: string[];
+    links: { label: string; url: string }[];
+  }[];
   source_notes?: Record<string, SourceNote>;
   method?: number;
   suggestions?: { url: string; label: string; topic: string }[];

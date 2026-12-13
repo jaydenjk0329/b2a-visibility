@@ -17,7 +17,7 @@ _FILLER = frozenset(
     "find compare leading options buyer sources cite these their about your this with that each other "
     "have does show include give reliable clear request best more good before each them there "
     "hands evidence compare across cheapest cheaper alternative please check shortlist most using links "
-    "from make between want look need offer need list like different including available".split()
+    "from make between want look need offer list like different including available option why terms eligibility".split()
 )
 _CONDITION = re.compile(
     r"\b(?:no|not|never|cannot|only|unless|except|without|requires?|excludes?|ineligible|unavailable|"
@@ -81,16 +81,36 @@ def _evidence(report: dict, answer: dict) -> list[dict]:
     return result
 
 
-def opportunity(report: dict, answer: dict) -> dict:
-    prompt = answer["prompt"]
+def _needs(report: dict, prompt: str):
     original = report["brief"]["prompt"] == prompt and bool(report.get("needs"))
+    offer = {**report["data"], "ambiguous": report.get("facts", {}).get("ambiguous", False)}
     if original:
         needs = report["needs"]
     elif report.get("passages") and not report.get("warning"):
-        needs = buyer.buyer_needs(prompt, "\n".join(report["passages"]), report["data"])
+        needs = buyer.buyer_needs(prompt, "\n".join(report["passages"]), offer)
     else:
         needs = []
-    needs = [need for need in needs if need["label"].casefold() not in _FILLER]
+    rows = []
+    for row in needs:
+        label = row["label"].casefold()
+        if label in _FILLER:
+            continue
+        # For an ordinary plural, check the corresponding singular in context.
+        # Never turn a simple substring or negated occurrence into a match.
+        if (
+            row["state"] == "missing"
+            and re.fullmatch("[a-z]{3,}s", label)
+            and not label.endswith(("ss", "is", "us", "ics", "ies"))
+        ):
+            singular = buyer.buyer_needs(label[:-1], "\n".join(report.get("passages", [])), report["data"])
+            if singular and singular[0]["state"] != "missing":
+                row = {**singular[0], "label": row["label"]}
+        rows.append(row)
+    return original, rows
+
+
+def opportunity(report: dict, answer: dict) -> dict:
+    original, needs = _needs(report, answer["prompt"])
     if any(n["state"] == "conflict" for n in needs):
         method = "limitations"
         guidance = "Address the limits first. Say which option qualifies, which does not and where the buyer can verify it."
@@ -162,3 +182,127 @@ def save(report: dict, answer: dict, draft: Experiment) -> None:
         "warnings": warnings,
         "saved_at": datetime.now(UTC).isoformat(),
     }
+
+
+# These topics relate a question to existing page findings. They are possible
+# areas to verify, not a reconstruction of an engine's hidden queries.
+_TOPICS = [
+    (
+        r"\b(compare|comparison|alternative|alternatives|versus|trade[- ]?offs?|drawbacks?|cheaper)\b",
+        "Comparison",
+    ),
+    (r"\b(price|costs?|under|budget|cheaper|pricing)\b", "Cost"),
+    (r"\b(tests?|tested|data|sources|cases?|evidence|results|reviews?|benchmarks?)\b", "Evidence"),
+    (r"\b(delivery|shipping|ship|ships|pickup)\b", "Delivery"),
+    (r"\b(returns?|refunds?|warranty|repairs?)\b", "After purchase"),
+    (r"\b(renewal|billing|cancel|subscription|upgrades?)\b", "Billing"),
+    (r"\b(compatible|compatibility|integrates?|works with)\b", "Compatibility"),
+    (r"\b(availability|deposits?|cancellations?|booking)\b", "Terms"),
+    (r"\b(location|local|area|nearby|coverage)\b", "Coverage"),
+]
+
+
+def _question_check(report: dict, prompt: str) -> dict:
+    original, needs = _needs(report, prompt)
+    questions = {q["topic"]: q["evidence"] for q in report["questions"]}
+    topics = [topic for pattern, topic in _TOPICS if topic in questions and re.search(pattern, prompt, re.I)]
+    # Topic cues are labeled separately. A cue about testing cannot verify a
+    # requested third-party test, just as a return condition cannot verify cost.
+    related = [{"topic": t, "evidence": questions[t]} for t in topics]
+    nearby = _evidence(report, {"prompt": prompt, "sources": []})
+    excerpts = []
+    for role in ("page", "site"):
+        excerpts.extend([e for e in nearby if e["role"] == role and e["matches"] > 0][:2])
+    blockers = [n["label"] for n in needs if n["state"] == "conflict"]
+    conditional = [
+        n["label"]
+        for n in needs
+        if n["state"] == "review"
+        and n["label"].casefold()
+        not in {"bag", "bags", "item", "items", "product", "products", "model", "models"}
+    ]
+    missing = [n["label"] for n in needs if n["state"] == "missing"]
+    gaps = [t for t in topics if not questions[t]]
+    qualifiers = []
+    if excerpts:
+        for e in excerpts:
+            if e["role"] == "site" and _CONDITION.search(e["quote"]):
+                terms = _terms(e["quote"]) & _terms(prompt)
+                if any(
+                    term in terms
+                    for term in (
+                        "return",
+                        "returns",
+                        "warranty",
+                        "shipping",
+                        "refund",
+                        "cancellation",
+                        "delivery",
+                    )
+                ):
+                    qualifiers.append(e["title"])
+    if report.get("warning") or not report.get("passages"):
+        state, action = (
+            "unknown",
+            "The saved page has no usable English excerpts. Review the page manually or run a new audit.",
+        )
+    elif blockers:
+        state, action = "conflict", "Resolve or explain the offer conflict for " + ", ".join(blockers) + "."
+    elif qualifiers:
+        state, action = (
+            "terms",
+            "Check eligibility on " + qualifiers[0] + ". Include applicable limits next to the offer.",
+        )
+    elif conditional:
+        state, action = (
+            "terms",
+            "Check the conditions for " + ", ".join(conditional[:3]) + ". Keep limits beside the answer.",
+        )
+    elif gaps:
+        state, action = (
+            "gap",
+            "Check the question about "
+            + ", ".join(g.lower() for g in gaps)
+            + ". Add a specific answer and a source if the detail is confirmed.",
+        )
+    elif missing:
+        state, action = (
+            "wording",
+            "Check wording and synonyms for "
+            + ", ".join(missing[:3])
+            + ". Only add details that are true of this offer.",
+        )
+    elif excerpts or any(questions[t] for t in topics):
+        state, action = (
+            "evidence",
+            "Read the excerpts in context. Confirm they answer the question for this exact version.",
+        )
+    else:
+        state, action = "unknown", "Check manually. There isn’t a reliable match in the saved passages."
+    return {
+        "state": state,
+        "action": action,
+        "needs": needs,
+        "topics": related,
+        "excerpts": excerpts,
+        "original": original,
+    }
+
+
+def coverage(report: dict, group: dict | None) -> dict:
+    """Plan plus up to 20 most frequent distinct observed searches in this exact group."""
+    plan = report.get("benchmark", {}).get("questions", report["suggested_questions"])
+    planned = [{**q, **_question_check(report, q["prompt"])} for q in plan if q["intent"] != "other"]
+    searches = {}
+    if group:
+        ids = {aid for q in group["questions"] for aid in q["answers"]}
+        for answer in report["answers"]:
+            if answer["id"] not in ids:
+                continue
+            for query in dict.fromkeys(answer.get("queries", [])):
+                searches.setdefault(query, []).append(answer["id"])
+    observed = [
+        {"prompt": query, "answers": ids, **_question_check(report, query)}
+        for query, ids in sorted(searches.items(), key=lambda x: -len(x[1]))[:20]
+    ]
+    return {"planned": planned, "observed": observed, "omitted": len(searches) - len(observed)}

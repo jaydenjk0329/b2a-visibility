@@ -313,3 +313,37 @@
   .geo-trends .geo-delta { font-size:17px; gap:5px; margin:0; }
   .geo-trends p { grid-column:1/-1; }
 }
+
+/* Page cues remain independent of measured answer rates. */
+.geo-coverage .sl-switch { max-width:100%; }
+.geo-coverage .sl-switch button { white-space:normal; min-width:0; padding:9px 15px; }
+.geo-coverage-grid { display:grid; grid-template-columns:minmax(210px, .55fr) minmax(0, 1.45fr); align-items:start; gap:25px; }
+.geo-coverage-list { display:grid; gap:4px; max-height:480px; overflow-y:auto; }
+.geo-coverage-list button { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px; border-radius:10px; font-size:14px; text-align:left; }
+.geo-coverage-list button > span { min-width:0; }
+.geo-coverage-list button span span { display:block; color:var(--sl-copy); font-size:13px; margin-top:3px; }
+.geo-coverage-list button > svg { color:var(--sl-green); }
+.geo-coverage-list button:hover { background:var(--sl-shade); }
+.geo-coverage-list button[aria-pressed=true] { background:var(--sl-mint); }
+.geo-coverage-list button:focus-visible { outline-offset:-3px; }
+.geo-coverage-item { min-width:0; border-left:1px solid var(--sl-line); padding-left:25px; font-size:14px; }
+.geo-coverage-item > * + * { margin-top:13px; }
+.geo-coverage blockquote { margin:12px 0 0; padding:13px 15px; border-radius:10px; border:1px solid #e2eae5; background:var(--sl-shade); line-height:1.6; font-size:14px; }
+.geo-coverage blockquote footer { font-size:13px; color:var(--sl-copy); margin-top:5px; }
+.geo-coverage blockquote a { color:var(--sl-green); text-decoration:underline; text-underline-offset:3px; }
+.geo-coverage blockquote a svg { display:inline; vertical-align:middle; }
+.geo-editorial > p { margin-bottom:15px; }
+.geo-editorial > details { padding:15px 0; border-top:1px solid var(--sl-line); font-size:14px; }
+.workspace .geo-editorial > details summary { display:flex; align-items:center; font-size:15px; }
+.geo-editorial summary .geo-tag { margin-left:auto; flex-shrink:0; }
+.geo-editorial > details > .sl-link { margin:10px 16px 0 0; }
+@media(max-width:740px) {
+  .geo-coverage-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .geo-coverage-list { max-height:200px; }
+  .geo-coverage-list button { padding:10px; }
+  .geo-coverage-item { padding:15px 0 0; border:0; border-top:1px solid var(--sl-line); }
+  .geo-coverage .sl-switch { width:100%; }
+  .geo-coverage .sl-switch button { font-size:13px; line-height:1.25; flex:1; padding:8px 4px; }
+  .geo-editorial summary .geo-tag { font-size:11px; }
+  .workspace .geo-editorial > details summary { font-size:14px; }
+}

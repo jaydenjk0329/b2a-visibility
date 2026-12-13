@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import buyer, checks, context, network, research
+from . import buyer, checks, context, network, publisher, research
 from .extract import Content, clean, extract, link
 from .network import Page, ReadError, Render, domain, normalize_url
 from .robots import SCORED, Policy, policy
@@ -265,6 +265,7 @@ def analyze(
         ]
 
     needs, questions, claims = [], [], []
+    ambiguous = max(raw.product_count, snapshot.product_count, raw.offer_count, snapshot.offer_count) > 1
     language = snapshot.lang or raw.lang
     language_warning = bool(language and language.lower().split("-")[0] != "en")
     if warning or language_warning:
@@ -281,7 +282,6 @@ def analyze(
         comparison = buyer.find(buyer.COMPARISON, text)
         audience = buyer.find(buyer.AUDIENCE, text)
         evidence = buyer.find(buyer.PROOF, text)
-        ambiguous = max(raw.product_count, snapshot.product_count, raw.offer_count, snapshot.offer_count) > 1
         needs = buyer.buyer_needs(brief.prompt, text, {**data, "ambiguous": ambiguous})
         claims = context.evidence_sentences(text, buyer.PROOF, buyer.QUANTITY)
         tradeoff = next(
@@ -328,6 +328,16 @@ def analyze(
             ):
                 result["hold"] = "This offer appears unavailable. Verify current stock for this buyer."
                 result["evidence"].insert(0, detail)
+            if buyer.price_discrepancy(text, data):
+                result["hold"] = (
+                    result.get("hold", "")
+                    + " The displayed price and offer metadata disagree. Verify the active price, seller and variant."
+                ).strip()
+            elif ambiguous and buyer.BUDGET.search(brief.prompt):
+                result["hold"] = (
+                    result.get("hold", "")
+                    + " Select the seller and variant before deciding whether the price meets this budget."
+                ).strip()
         elif result["id"] == "needs" and any(n["state"] == "conflict" for n in needs):
             result["hold"] = result["summary"]
         elif result.get("coverage") == "adverse":
@@ -339,10 +349,13 @@ def analyze(
         data["excerpt"] = text[:1800]
     return {
         "id": uuid4().hex,
-        "method": 3,
+        "method": 4,
         "claims": claims,
         "suggestions": research.suggestions(url, raw.links + (shown.links if shown else []))
         if not warning
+        else [],
+        "publisher": publisher.evidence(snapshot, url, claims, rendered)
+        if not (warning or language_warning)
         else [],
         "passages": research.passages(text, brief.prompt) if not (warning or language_warning) else [],
         "created_at": datetime.now(UTC).isoformat(),
@@ -357,6 +370,7 @@ def analyze(
         "facts": {
             "http": page.status if page else None,
             "lang": language,
+            "ambiguous": ambiguous,
             "initial": len(raw.text) if page else None,
             "rendered": len(shown.text) if shown else None,
             "render_note": rendered.note if rendered else "",

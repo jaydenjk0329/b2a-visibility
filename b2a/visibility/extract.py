@@ -72,6 +72,8 @@ class Content:
     scripted_links: int = 0
     nofollow_links: int = 0
     nosnippet_sections: int = 0
+    editorial: dict[str, str] = field(default_factory=dict)
+    media: dict[str, int] = field(default_factory=dict)
 
 
 def _metadata(soup, url, out):
@@ -107,6 +109,38 @@ def _metadata(soup, url, out):
         return value(as_obj(obj)) or value(obj)
 
     out.entities = sorted({t[:60] for n in nodes for t in _types(n)})[:40]
+    # Keep editorial metadata separate from the merchant and seller. Product
+    # reviews nested inside a Product object are not bylines for the page.
+    article = next(
+        (
+            n
+            for n in nodes
+            if _types(n)
+            & {
+                "article",
+                "newsarticle",
+                "blogposting",
+                "techarticle",
+                "report",
+                "scholarlyarticle",
+                "webpage",
+            }
+        ),
+        {},
+    )
+    author = as_obj(article.get("author"))
+    editorial = {
+        "author": named(article.get("author")) or meta.get("author", ""),
+        "profile": link(url, value(author.get("url"))),
+        "reviewer": named(article.get("reviewedBy")),
+        "published": value(article.get("datePublished")) or meta.get("article:published_time", ""),
+        "updated": value(article.get("dateModified")) or meta.get("article:modified_time", ""),
+    }
+    out.editorial = {
+        key: s[: 1500 if key == "profile" else 140]
+        for key, s in editorial.items()
+        if s and (key != "profile" or len(s) <= 1500)
+    }
     products = [
         p for p in nodes if _types(p) & {"product", "productmodel", "productgroup", "individualproduct"}
     ]
@@ -181,6 +215,28 @@ def extract(html: str, url: str) -> Content:
     _metadata(soup, url, out)
     for node in soup.select("head,script,style,noscript,svg,template,[hidden],iframe"):
         node.decompose()
+    if byline := soup.select_one('a[rel~="author" i], [itemprop="author"], .byline, .article-author'):
+        if visible := clean(byline.get_text(" ", strip=True))[:140]:
+            out.editorial["byline"] = visible
+        anchor = byline if byline.name == "a" else byline.find("a", href=True)
+        if anchor and (profile := link(url, anchor.get("href", ""))) and len(profile) <= 1500:
+            out.editorial["profile"] = profile
+    if editor := soup.select_one('[itemprop="reviewedBy"], .reviewed-by'):
+        if visible := clean(editor.get_text(" ", strip=True))[:140]:
+            out.editorial["reviewer"] = visible
+    images = soup.find_all("img", limit=200)
+    out.media = {
+        "images": len(images),
+        "described": sum(bool(clean(img.get("alt", ""))) for img in images),
+        "missing_alt": sum(not img.has_attr("alt") for img in images),
+        "deferred": sum(
+            bool(
+                (img.get("data-src") or img.get("data-srcset")) and not (img.get("src") or img.get("srcset"))
+            )
+            for img in images
+        ),
+        "video": len(soup.find_all("video", limit=50)),
+    }
     out.nosnippet_sections = len(
         soup.select(
             "span[data-nosnippet], section[data-nosnippet], div[data-nosnippet]",

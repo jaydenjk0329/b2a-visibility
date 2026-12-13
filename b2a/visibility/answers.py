@@ -60,6 +60,9 @@ class ImportAnswer(Question):
     engine: str = Field(min_length=1, max_length=70)
     search_setting: Literal["on", "off", "unknown"] = "unknown"
     context: str = Field("", max_length=90)
+    queries: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]] = (
+        Field(default_factory=list, max_length=20)
+    )
     text: str = Field(min_length=1, max_length=18_000)
     sources: list[str] = Field(default_factory=list, max_length=40)
 
@@ -245,13 +248,13 @@ def observe(
         "text": text,
         "parts": pieces,
         "sources": refs,
-        "queries": list(queries),
+        "queries": [q.strip()[:600] for q in queries if isinstance(q, str) and q.strip()][:30],
         "review": AnswerReview(verdict="unreviewed").model_dump(),
     }
 
 
 def import_answer(body: ImportAnswer, site: str):
-    return observe(body, site, body.text, body.engine, sources=body.sources)
+    return observe(body, site, body.text, body.engine, sources=body.sources, queries=body.queries)
 
 
 class SearchUnavailable(Exception):

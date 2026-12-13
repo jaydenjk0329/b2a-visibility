@@ -232,6 +232,11 @@ class Render:
     note: str = ""
     restrictions: tuple[str, ...] = ()
     shadow_links: tuple[tuple[str, str], ...] = ()
+    observation_ms: int | None = None
+    late_text: bool = False
+    script_errors: int = 0
+    narrow_overflow: int | None = None
+    responsive_meta: bool | None = None
 
 
 def isolated_browser(pw):
@@ -257,6 +262,15 @@ def isolated_browser(pw):
     return browser, context
 
 
+# Keep immediate pages quick. Pages that import scripts, schedule work, or
+# fetch data get a second real-time observation inside the same resource cap.
+_ASYNC = re.compile(
+    rb"\b(?:setTimeout|setInterval|requestAnimationFrame|requestIdleCallback|fetch|import)\s*\("
+    rb"|<script\b[^>]{0,500}?\b(?:src\s*=|type\s*=\s*['\"]?module)",
+    re.I,
+)
+
+
 def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Render:
     """Replay the original response in a fresh, network-isolated context.
 
@@ -271,10 +285,21 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
             tab = context.new_page()
             deadline = time.monotonic() + 6
             resources, served, skipped = 0, False, 0
+            frozen = False
+            errors = 0
+
+            def count_error(_error):
+                nonlocal errors
+                errors += 1
+
+            tab.on("pageerror", count_error)
 
             def replay(route):
                 nonlocal resources, served, skipped
                 request = route.request
+                if frozen:
+                    route.abort()
+                    return
                 if not served and request.resource_type == "document" and request.frame == tab.main_frame:
                     served = True
                     route.fulfill(body=page.body, content_type=page.content_type or "text/html")
@@ -310,7 +335,14 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
 
             context.route("**/*", replay)
             tab.goto(page.url, wait_until="domcontentloaded", timeout=8500)
+            started = time.monotonic()
             tab.wait_for_timeout(600)
+            early = tab.locator("body").inner_text(timeout=1700)[:150_000]
+            if _ASYNC.search(page.body):
+                wait = min(deadline, started + 3.35) - time.monotonic()
+                if wait > 0:
+                    tab.wait_for_timeout(wait * 1000)
+            observed = round((time.monotonic() - started) * 1000)
             text = tab.locator("body").inner_text(timeout=1700)[:150_000]
             html = tab.locator("html").evaluate("(el) => el.outerHTML.slice(0, 3000000)", timeout=1700)
             # outerHTML omits open shadow trees. Playwright's CSS locator
@@ -319,8 +351,43 @@ def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Rende
                 nodes => nodes.filter(node => node.getRootNode() instanceof ShadowRoot)
                     .slice(0, 100).map(node => [node.textContent.slice(0,130), (node.getAttribute("href") || "").slice(0,2501)])
             """)
+            # Capture the publication snapshot first. The narrow layout check
+            # must neither request additional URLs nor change the offer under test.
+            frozen = True
+            page_errors = errors
+            overflow = viewport = None
+            try:
+                tab.set_viewport_size({"width": 390, "height": 844})
+                tab.wait_for_timeout(85)
+                layout = tab.locator("html").evaluate(
+                    """el => ({
+                    extra: Math.max(0, el.scrollWidth - el.clientWidth),
+                    viewport: !!document.querySelector('meta[name="viewport" i]')
+                })""",
+                    timeout=1100,
+                )
+                if (
+                    isinstance(layout, dict)
+                    and type(layout.get("extra")) is int
+                    and type(layout.get("viewport")) is bool
+                ):
+                    overflow = max(0, min(layout["extra"], 100000))
+                    viewport = layout["viewport"]
+            except Exception:
+                # A failed optional resize must not discard the original snapshot.
+                pass
             browser.close()
             note = f"Limited render skipped {skipped} script, style or data requests." if skipped else ""
-            return Render(html, text, note, shadow_links=tuple((label, href) for label, href in shadow_links))
+            return Render(
+                html,
+                text,
+                note,
+                shadow_links=tuple((label, href) for label, href in shadow_links),
+                observation_ms=observed,
+                late_text=early != text,
+                script_errors=page_errors,
+                narrow_overflow=overflow,
+                responsive_meta=viewport,
+            )
     except Exception:
         return Render(note="Browser comparison unavailable. The audit used the initial HTML.")

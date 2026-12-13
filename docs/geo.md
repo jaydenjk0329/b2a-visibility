@@ -11,15 +11,23 @@ Open [GEO projects](http://127.0.0.1:4620/#geo) to create a project or pick any 
 
 You can also run explicitly approved paid searches with configured providers. An API search and a consumer assistant session are different collection methods. Creating a question set, importing answers and reviewing them never starts a paid request.
 
+### Check the page before collecting answers
+
+In **What can your page answer?**, select a planned buyer question. Read the price, size, material and policy checks beside the matched passages. A match shows where to look. Check the exact product, region and conditions before using a passage as support. A review or a competitor’s claim cannot establish what your page promises.
+
+**Reported searches** uses only queries supplied with replies in the selected group and round. Paste the searches shown by the assistant with the original answer, one per line. A provider can omit searches. Check each query against its replies. The view shows up to 20 distinct searches ordered by reply count. Never enter a guess here. Put a question you want to test in the plan.
+
+Use **Page evidence** to check who is responsible for the content, what was measured, who was quoted and where a reader can verify it. For a URL, review titles, dates, repeated text and media cues when available. A narrow resize can expose layout problems. Verify the result on a real phone. These are English-language cues and do not change the page score. **Export evidence** saves all three views as text for the person editing the page.
+
 ### Import an existing sample
 
 Download the template under **Import answers**. Enter one JSON object per line or a JSON array of up to 40 replies. A file may contain up to 2 MB. Review the data before importing. Each submission creates new observations, even for identical text.
 
 ```json
-{"intent":"specific","prompt":"Which commuter bags fit a 16-inch laptop under $120?","brand":"Fieldwork","competitors":["Bridge","Junction"],"segment":"Laptop fit","engine":"Example A","search_setting":"on","context":"US · English","text":"The Fieldwork Drift has a padded sleeve. https://fieldwork.example/products/drift-22","sources":["https://carryguide.example/drift"]}
+{"intent":"specific","prompt":"Which commuter bags fit a 16-inch laptop under $120?","brand":"Fieldwork","competitors":["Bridge","Junction"],"segment":"Laptop fit","engine":"Example A","search_setting":"on","context":"US · English","text":"The Fieldwork Drift has a padded sleeve. https://fieldwork.example/products/drift-22","sources":["https://carryguide.example/drift"],"queries":["commuter bag 16 inch sleeve under $120"]}
 ```
 
-Use `"on"`, `"off"` or `"unknown"` for `search_setting`. Older imports have an unknown setting and empty context. The recording timestamp reflects when Shortlist received the answer. Include the original collection window in your notes when working with historical data. A missing source list in a pasted reply cannot establish the absence of a citation.
+Use `"on"`, `"off"` or `"unknown"` for `search_setting`. Optional `queries` accepts up to 20 strings of at most 600 characters each. Older imports have an unknown setting and empty context. The recording timestamp reflects when Shortlist received the answer. Include the original collection window in your notes when working with historical data. A missing source list in a pasted reply cannot establish the absence of a citation.
 
 ## Read the result
 
