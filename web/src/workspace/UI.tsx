@@ -161,6 +161,8 @@ export function Modal({
       className={wide ? "sl-modal wide" : "sl-modal"}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // Escape dismisses only the top dialog when an evidence view opens another review.
+        e.stopPropagation();
         e.preventDefault();
         if (!busy) close();
       }}

@@ -7,7 +7,7 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import answers, benchmark, catalog, geo, identity, optimization, research, robots, storage
+from . import answers, benchmark, catalog, geo, identity, optimization, research, robots, storage, trials
 from .audit import Brief, audit
 from .example import example, geo_example
 from .feed import FeedRow
@@ -378,7 +378,11 @@ def question_coverage(audit_id: str, group: str = "", round_id: str = geo.FIRST)
 @router.get("/audits/{audit_id}/answers/{answer_id}/opportunity")
 def opportunity(audit_id: str, answer_id: str):
     item = report(audit_id)
-    return optimization.opportunity(item, _answer(item, answer_id))
+    answer = _answer(item, answer_id)
+    data = optimization.opportunity(item, answer)
+    if answer.get("experiment"):
+        data["trial_options"] = trials.options(item, answer)
+    return data
 
 
 @router.put("/audits/{audit_id}/answers/{answer_id}/experiment")
@@ -395,3 +399,50 @@ def save_experiment(audit_id: str, answer_id: str, body: optimization.Experiment
 @router.delete("/audits/{audit_id}/answers/{answer_id}/experiment")
 def clear_experiment(audit_id: str, answer_id: str):
     return _required(storage.update(audit_id, lambda r: _answer(r, answer_id).pop("experiment", None)))
+
+
+def _modify_trial(audit_id: str, answer_id: str, change):
+    def modify(r):
+        try:
+            change(r, _answer(r, answer_id))
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    return _required(storage.update(audit_id, modify))
+
+
+@router.post("/audits/{audit_id}/answers/{answer_id}/trials", status_code=201)
+def begin_trial(audit_id: str, answer_id: str, body: trials.Setup):
+    """Keep this test separate from the answer collection and from source research."""
+    return _modify_trial(audit_id, answer_id, lambda r, a: trials.prepare(r, a, body))
+
+
+@router.get("/audits/{audit_id}/answers/{answer_id}/trials/{test_id}/prompts")
+def trial_prompts(audit_id: str, answer_id: str, test_id: str):
+    answer = _answer(report(audit_id), answer_id)
+    try:
+        return trials.prompts(trials.find(answer, test_id))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/answers/{answer_id}/trials/{test_id}/runs", status_code=201)
+def record_trial(audit_id: str, answer_id: str, test_id: str, body: trials.Run):
+    return _modify_trial(audit_id, answer_id, lambda r, a: trials.record(trials.find(a, test_id), body))
+
+
+@router.delete("/audits/{audit_id}/answers/{answer_id}/trials/{test_id}/runs/{run_id}")
+def discard_pair(audit_id: str, answer_id: str, test_id: str, run_id: str):
+    def remove_pair(_, answer):
+        runs = trials.find(answer, test_id)["runs"]
+        runs[:] = [item for item in runs if item["id"] != run_id]
+
+    return _modify_trial(audit_id, answer_id, remove_pair)
+
+
+@router.delete("/audits/{audit_id}/answers/{answer_id}/trials/{test_id}")
+def discard_trial(audit_id: str, answer_id: str, test_id: str):
+    def discard(_, answer):
+        answer["trials"] = [item for item in answer.get("trials", []) if item["id"] != test_id]
+
+    return _modify_trial(audit_id, answer_id, discard)

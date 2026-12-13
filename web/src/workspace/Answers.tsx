@@ -615,6 +615,12 @@ export function Answers(props: Props & { previous?: Report }) {
       {remove && (
         <Modal title="Remove this answer?" busy={busy} close={() => setRemove(undefined)}>
           <p>The saved response from {remove.engine} and its sources will be deleted.</p>
+          {(remove.experiment || remove.organic || !!remove.trials?.length) && (
+            <p>
+              This also removes its proposed change, saved comparisons and any paired replies. Export the
+              results first if you need a copy.
+            </p>
+          )}
           {failure && <Notice error>{failure}</Notice>}
           <div className="sl-actions end">
             <button className="sl-btn" disabled={busy} onClick={() => setRemove(undefined)}>

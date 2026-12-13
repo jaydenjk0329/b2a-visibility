@@ -62,7 +62,21 @@ For an inline link, Shortlist divides words in its sentence among distinct linke
 - Open **Citations by source type** to see the sources used in all replies or just in replies naming a rival and omitting your brand. Select a type to read the matching replies. Only replies with URLs enter the denominator. Multiple links of the same type count once per reply. Several types can appear in a single reply. Community platforms may be recognized automatically. Check ownership and commercial disclosures before labeling a page independent.
 - Use **Inspect as source** or **Inspect as competitor** to read the selected public pages. Review the selection first. A new research scan replaces earlier scan results and clears its optional model review.
 - To compare search with generation, paste up to ten ordered organic Google URLs from the same question and record market, language and date. Shortlist compares exact normalized URLs, ranks and unique domains. No query goes to Google. Different parameters can hide a URL match. Shared results cannot establish the assistant’s retrieval path.
-- Choose **Plan a page change**. Select the exact supporting passages and write one proposed edit. Retain units, qualifications and a source. Numeric and quotation checks detect some discrepancies. Human review is still necessary. The editor stores a snapshot of the selected passages with this reply. Deleting the answer also deletes its proposed change and organic comparison.
+- Choose **Plan a page change**. Select the exact supporting passages and write one proposed edit. Retain units, qualifications and a source. Numeric and quotation checks detect some discrepancies. Human review is still necessary. The editor stores a snapshot of the selected passages with this reply. Deleting the answer also deletes its proposed change, organic comparison and fixed source tests.
+
+## Compare two versions with identical sources
+
+Open a reply, save a proposed change, then choose **Test with fixed sources**. This is a controlled copy exercise. The assistant sees your passage in both chats. It can show how an answer handles a change once supplied with it. Visibility in live search requires its own retest.
+
+1. Choose the original page passage to replace. Add one to four outside excerpts. Pick saved research linked to the reply or paste a public URL and a short passage you have permission to use. Pasted material is labeled and left unverified. Check availability, factual support and any missing conditions.
+2. **Prepare prompts** saves the comparison locally. The text sent to the clipboard includes the question, instructions, document titles and excerpts. Confirm that nothing sensitive appears there. No service is called by this action.
+3. Use the same model and two fresh chats with search disabled. Paste one full prompt into each. Copy each answer back with its bracketed source numbers. Keep the model and test conditions consistent across repeats. The app cannot enforce model settings or confirm an assistant followed its instructions.
+4. Optionally compare the two responses by hand. The seven questions cover relevance, reliance on the source, distinctive facts, prominence, contribution, follow-up interest and variety of details. Skip any judgment you cannot support. These are reviewer impressions. They have no effect on counts or page readiness.
+5. Choose **Compare replies**. Inspect each citation and the passages that were provided. **Add a pair** swaps which prompt shows the revision. **Export test** retains the documents, exact answers, measures and notes.
+
+Only the proposed passage changes within a pair. The source number and ordering remain fixed. An inline reference to only a competing document can establish zero target credit. Missing, unsupported or out-of-range references leave the answer unmeasured. Averages exclude pairs where either answer lacks a usable reading. The citation weights use the same approximation as the main report.
+
+A saved test retains the proposal it used even after you edit or remove the current proposal. Find it under **Fixed source tests** or **Review excluded replies**. Removing a recorded answer removes its saved tests. Export any work you want to retain before deleting it.
 
 ## Retest after a change
 

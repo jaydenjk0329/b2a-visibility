@@ -1001,6 +1001,12 @@ def test_geo_walkthrough_cohorts_filters_and_print(page):
     pg.locator(".geo-q").click()
     expect(pg.locator(".geo-change")).to_contain_text("water-resistant")
     expect(pg.locator(".geo-organic")).to_contain_text("2/4")
+    button(pg, "View source test").click()
+    expect(pg.locator("dialog[open]")).to_have_count(2)
+    expect(pg.locator(".geo-trial-results")).to_contain_text("39.1%")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("dialog[open]")).to_have_count(1)
+    expect(pg.locator(".geo-organic")).to_be_visible()
     pg.keyboard.press("Escape")
     pg.locator(".geo-other").last.click()
     expect(pg.locator(".geo-stat-line strong")).to_have_text(["50%", "33%", "33%", "25%"])
@@ -1119,3 +1125,65 @@ def test_geo_brand_settings_preview_recount_restore(page):
     button(dialog, "Restore original matching").click()
     expect(pg.locator(".geo-stat-line strong")).to_have_text(["0%", "0%", "—", "0%"])
     no_overflow(pg)
+
+
+def test_geo_fixed_source_experiment_records_separately_and_exports(page):
+    pg = page
+    api = start_geo(pg)
+    add_geo_reply(pg, "Grove is a strong pick. https://news.example/test")
+    pg.locator(".geo-q").click()
+    dialog = pg.locator("dialog[open]").last
+    button(dialog, "Plan a page change").click()
+    dialog.locator(".geo-excerpt").first.click()
+    dialog.get_by_label("Proposed copy").fill("A commuting backpack with a pocket for your phone.")
+    button(dialog, "Save change").click()
+    button(dialog, "Test with fixed sources").click()
+    dialog.get_by_label("Outside URL").fill("grove.example.net/tote")
+    dialog.get_by_label("Verbatim excerpt").fill("Grove sells a tote with two zip pockets.")
+    button(dialog, "Prepare prompts").click()
+    expect(button(dialog, "Copy prompt A")).to_be_visible()
+    dialog.get_by_text("Review prompt A", exact=True).click()
+    expect(dialog.locator("pre").first).to_contain_text("Grove sells a tote")
+    saved = pg.request.get(api).json()
+    trial = saved["answers"][0]["trials"][0]
+    assert not trial["runs"]
+    target = trial["target"]
+    dialog.get_by_label("Assistant or model").fill("Test assistant")
+    dialog.get_by_label("Reply A", exact=True).fill(f"This bag suits the buyer [{target}].")
+    dialog.get_by_label("Reply B", exact=True).fill(f"They could get the tote [{3 - target}].")
+    dialog.locator(".trial-ratings summary").click()
+    dialog.get_by_label("Influence", exact=True).select_option("a")
+    dialog.get_by_label("Reviewer notes").fill("The tote might be better in dry weather.")
+    for width in (320, 390, 768, 1012):
+        pg.set_viewport_size({"width": width, "height": 860})
+        no_overflow(pg)
+        assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    button(dialog, "Compare replies").click()
+    expect(dialog.locator(".geo-trial-results")).to_contain_text("100%")
+    expect(dialog.locator(".geo-trial-results")).to_contain_text("Only the other sources")
+    dialog.locator(".trial-ratings summary").click()
+    expect(dialog.locator(".trial-ratings")).to_contain_text("Influence")
+    button(dialog, "Add a pair").click()
+    expect(dialog.get_by_label("Assistant or model")).to_have_value("Test assistant")
+    dialog.get_by_label("Reply A", exact=True).fill("I cannot answer this question.")
+    dialog.get_by_label("Reply B", exact=True).fill(f"Try this product [{target}].")
+    button(dialog, "Compare replies").click()
+    expect(dialog.locator(".geo-trial-stats")).to_contain_text("1 of 2 pairs")
+    expect(dialog.locator(".geo-trial-results")).to_contain_text("Unmeasured")
+    with pg.expect_download() as file:
+        button(dialog, "Export test").click()
+    data = file.value.path().read_text()
+    assert "Fixed" in data or "FIXED" in data
+    assert "The tote might be better" in data and "No live search" in data and "Test assistant" in data
+    pg.reload()
+    pg.locator(".geo-q").click()
+    button(dialog, "View source test").click()
+    expect(dialog.locator(".geo-trial-stats")).to_contain_text("1 of 2 pairs")
+    button(dialog, "Remove this pair").click()
+    button(dialog, "Confirm removal of this pair").click()
+    expect(dialog.locator(".geo-trial-stats")).to_have_count(0)
+    button(dialog, "Delete test").click()
+    button(dialog, "Delete the test and all its pairs").click()
+    expect(button(dialog, "Prepare prompts")).to_be_visible()
+    after = pg.request.get(api).json()
+    assert after["metrics"] == saved["metrics"] and not after["answers"][0]["trials"]

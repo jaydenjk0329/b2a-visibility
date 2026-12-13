@@ -1,3 +1,4 @@
+import { trialSummary, type TrialOptions } from "./trials";
 import { dateText, download, type Report, type Settings, type Update } from "./model";
 
 export type SearchSetting = "on" | "off" | "unknown";
@@ -68,6 +69,7 @@ export type Experiment = {
   saved_at: string;
 };
 export type Opportunity = {
+  trial_options?: TrialOptions;
   method: Experiment["method"];
   guidance: string;
   scope: "none" | "page" | "excerpts";
@@ -271,6 +273,7 @@ export function exportGeo(report: Report, round: Round, group: Group, prior?: Gr
                 ),
               ]
             : []),
+          ...(a.trials ?? []).flatMap(trialSummary),
           ...(a.experiment
             ? [
                 "Proposed change · " + methods[a.experiment.method],

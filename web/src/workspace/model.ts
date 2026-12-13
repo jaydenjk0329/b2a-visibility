@@ -1,3 +1,4 @@
+import type { Trial } from "./trials";
 import type { SearchSetting, Experiment, Organic, Round, SourceNote } from "./geo";
 import { useEffect, useState } from "react";
 import type { Research, Interpretation, TestPrompt, Plan, Metrics, Provider } from "./intelligence";
@@ -67,6 +68,7 @@ export interface Answer {
   round_id?: string;
   organic?: Organic;
   experiment?: Experiment;
+  trials?: Trial[];
   segment?: string;
   provider?: Provider | "import";
   primed_competitors?: string[];

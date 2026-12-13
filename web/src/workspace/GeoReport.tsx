@@ -101,6 +101,7 @@ function topics(group: Group, answers: Map<string, Answer>, filter: string, quer
         (filter === "misses" && q.competing > 0) ||
         (filter === "unlinked" && q.unlinked > 0) ||
         (filter === "review" && q.graded < q.samples) ||
+        (filter === "trials" && q.answers.some((id) => answers.get(id)?.trials?.length)) ||
         (filter === "edits" && q.answers.some((id) => answers.get(id)?.experiment))) &&
       [q.prompt, q.segment, ...q.rivals.map((n) => n.name)]
         .join(" ")
@@ -143,6 +144,7 @@ function Questions({ group, open, answers }: { group: Group; open: Open; answers
           <option value="unlinked">Missing site link</option>
           <option value="review">Needs review</option>
           <option value="edits">Proposed edits</option>
+          <option value="trials">Fixed source tests</option>
         </select>
       </div>
       <div className="geo-q-list">
@@ -151,22 +153,25 @@ function Questions({ group, open, answers }: { group: Group; open: Open; answers
             (id) => !answers.get(id)?.review || answers.get(id)?.review?.verdict === "unreviewed"
           );
           const saved = q.answers.filter((id) => answers.get(id)?.experiment);
+          const trials = q.answers.filter((id) => answers.get(id)?.trials?.length);
           const ordered =
-            filter === "edits"
-              ? saved
-              : filter === "review"
-                ? pending
-                : filter === "misses"
-                  ? q.answers.filter((id) => {
-                      const a = answers.get(id)!;
-                      return !a.mentioned && Object.values(a.competitors).some(Boolean);
-                    })
-                  : filter === "unlinked"
+            filter === "trials"
+              ? trials
+              : filter === "edits"
+                ? saved
+                : filter === "review"
+                  ? pending
+                  : filter === "misses"
                     ? q.answers.filter((id) => {
                         const a = answers.get(id)!;
-                        return a.mentioned && a.cited === false;
+                        return !a.mentioned && Object.values(a.competitors).some(Boolean);
                       })
-                    : [];
+                    : filter === "unlinked"
+                      ? q.answers.filter((id) => {
+                          const a = answers.get(id)!;
+                          return a.mentioned && a.cited === false;
+                        })
+                      : [];
           return (
             <button
               key={q.id}
@@ -185,6 +190,7 @@ function Questions({ group, open, answers }: { group: Group; open: Open; answers
                     {q.intent === "broad" ? "Broad" : "Specific"}
                     {q.segment && " · " + q.segment}
                   </span>
+                  {!!trials.length && <span className="geo-tag">Source test</span>}
                   {!!saved.length && (
                     <span className="geo-tag" data-tone="good">
                       Edit saved
@@ -814,6 +820,12 @@ function GeoPrint({
                     <div key={id}>
                       <p>{a.text}</p>
                       <p>{a.sources.map((s) => s.url).join(" · ")}</p>
+                      {a.trials?.map((t) => (
+                        <p key={t.id}>
+                          Separate test with fixed sources · {t.runs.length} paired comparisons. Excluded from
+                          discovery.
+                        </p>
+                      ))}
                       {a.experiment && (
                         <p>
                           Proposed change · {methods[a.experiment.method]} · {a.experiment.proposal}{" "}
@@ -865,7 +877,8 @@ export function Geo(props: GeoProps) {
   const current = latest === round;
   const options = report.metrics.groups.filter((g) => g.round_id === round.id);
   const group = options.find((g) => g.key === key) ?? options[0];
-  const eligible = options.reduce((total, g) => total + g.samples, 0);
+  const eligibleIds = new Set(options.flatMap((g) => g.questions.flatMap((q) => q.answers)));
+  const eligible = eligibleIds.size;
   const recorded = report.answers.filter((a) => roundOf(a) === round.id);
   const answers = new Map(report.answers.map((a) => [a.id, a]));
   const shown = inspect.flatMap((id) => answers.get(id) ?? []);
@@ -1137,7 +1150,13 @@ export function Geo(props: GeoProps) {
             <a className="sl-link" href={reportLink(report.id, "answers")}>
               Answers
             </a>
-            .
+            .{" "}
+            <button
+              className="sl-link"
+              onClick={() => view(recorded.filter((a) => !eligibleIds.has(a.id)).map((a) => a.id))}
+            >
+              Review excluded replies
+            </button>
           </div>
         )}
         <div ref={evidence} tabIndex={-1} className="geo-jump">

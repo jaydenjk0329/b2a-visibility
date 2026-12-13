@@ -138,7 +138,7 @@ def sample_scan(report):
 
 def geo_example():
     """Two fictional collections, outside the user's data and all provider calls."""
-    from . import geo, optimization
+    from . import geo, optimization, trials
     from .benchmark import Plan
 
     report = example(True)
@@ -333,4 +333,33 @@ def geo_example():
         ),
     )
     objection["experiment"]["saved_at"] = "2026-06-02T13:00:00+00:00"
+    choices = trials.options(report, objection)
+    control = next(p for p in choices["controls"] if "Junction" in p["quote"])
+    test = trials.prepare(
+        report,
+        objection,
+        trials.Setup(
+            version=choices["version"], original=choices["originals"][0]["id"], selected=[control["id"]]
+        ),
+    )
+    test["created_at"] = "2026-06-02T13:15:00+00:00"
+    target = test["target"]
+    other = 3 - target
+    prompts = trials.prompts(test)
+    before = f"Junction has a waterproof shell and fits a 15-inch laptop [{other}]. I would verify the cost and dimensions first."
+    after = f"The Drift resists water. Check its rating before a ride in heavy rain [{target}]. Junction fits a 15-inch laptop [{other}]. Neither passage confirms a price."
+    run = trials.record(
+        test,
+        trials.Run(
+            token=prompts["token"],
+            engine="Example A",
+            context="Fictional · search off",
+            a=after if prompts["revision"] == "a" else before,
+            b=before if prompts["revision"] == "a" else after,
+            note="The revised passage makes the limit easier to find. It still gives no waterproof rating.",
+            ratings={"prominence": prompts["revision"], "relevance": prompts["revision"], "diversity": "tie"},
+        ),
+    )
+    run["id"] = "example-run"
+    run["created_at"] = "2026-06-02T13:25:00+00:00"
     return report

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowRight, ArrowUpRight, FilePenLine, Search, Trash2 } from "lucide-react";
 import { AuditForm } from "../Start";
 import { AnswerEvidence, AnswerResult } from "./Answers";
+import { GeoTrials } from "./GeoTrials";
 import { Grade, ReviewButton } from "./Observations";
 import { Setup } from "./Research";
 import { CopyButton, Loading, Modal, Notice, StatusPill } from "./UI";
@@ -474,9 +475,15 @@ export function AnswerDialog({
   const { report, busy, update } = props;
   const [id, pick] = useState(answers[0].id);
   const a = answers.find((x) => x.id === id) ?? answers[0];
-  const [dialog, show] = useState<"edit" | "draft" | "organic" | Link>();
+  const [dialog, show] = useState<"edit" | "draft" | "organic" | "trial" | Link>();
   const [saving, working] = useState(false);
-  const request = useResource<Opportunity>(auditPath(report.id) + "/answers/" + a.id + "/opportunity");
+  const request = useResource<Opportunity>(
+    auditPath(report.id) +
+      "/answers/" +
+      a.id +
+      "/opportunity?version=" +
+      encodeURIComponent(a.experiment?.saved_at ?? "")
+  );
   const info = request.data;
   const change = a.experiment;
   const dismiss = () => show(undefined);
@@ -581,6 +588,24 @@ export function AnswerDialog({
                 <p className="sl-small">Verify every claim before publishing.</p>
               </div>
             )}
+            {(change || !!a.trials?.length) && (
+              <div className="geo-trial-entry">
+                <div>
+                  <h4>How does the edit change an answer?</h4>
+                  <p className="sl-small">
+                    {a.trials?.length
+                      ? a.trials.length + " saved " + (a.trials.length === 1 ? "test" : "tests") + " · "
+                      : ""}
+                    Compare both versions with the same outside sources. Results stay separate from live
+                    visibility.
+                  </p>
+                </div>
+                <button className="sl-btn" disabled={busy} onClick={() => show("trial")}>
+                  {a.trials?.length ? "View source test" : "Test with fixed sources"}
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            )}
             {!report.demo ? (
               <div className="sl-actions">
                 <button className="sl-btn primary" onClick={() => show("edit")} disabled={busy}>
@@ -627,6 +652,7 @@ export function AnswerDialog({
       <a className="sl-link" href={reportLink(report.id, "research")}>
         See page and competitor research <ArrowRight size={15} />
       </a>
+      {dialog === "trial" && <GeoTrials {...common} options={info?.trial_options} />}
       {dialog === "organic" && <OrganicForm {...common} />}
       {dialog === "edit" && info && <ExperimentForm {...common} detail={info} />}
       {dialog === "draft" && change && (
