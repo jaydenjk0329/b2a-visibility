@@ -8,7 +8,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from .network import InvalidURL, domain, normalize_url
 
@@ -32,6 +39,19 @@ class Question(BaseModel):
     brand: Name
     competitors: list[Name] = Field(default_factory=list, max_length=5)
     intent: Literal["broad", "specific", "other"] = "specific"
+
+    segment: str = Field("", max_length=60)
+
+    @model_validator(mode="after")
+    def distinct_names(self):
+        names = [x.casefold() for x in (self.brand, *self.competitors)]
+        if len(names) != len(set(names)):
+            raise ValueError("Use each name once, including the tracked brand.")
+        return self
+
+
+class SearchQuestion(Question):
+    provider: Literal["openai", "perplexity"] = "openai"
 
 
 class ImportAnswer(Question):
@@ -57,6 +77,12 @@ def mentioned(name, text):
     return bool(re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", URL.sub(" ", text), re.I))
 
 
+def in_prompt(name: str, text: str) -> bool:
+    # A URL or a brand in the question can prime discovery even when the same
+    # URL in the bibliography would not count as a prose mention.
+    return bool(name and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I))
+
+
 def observe(
     question: Question,
     site: str,
@@ -80,7 +106,7 @@ def observe(
         if url not in indices:
             host = domain(url)
             group = "site" if host == official else "community" if host in COMMUNITY else "other"
-            refs.append({"url": url, "domain": host, "title": title[:250] or host, "group": group})
+            refs.append({"url": url, "domain": host, "title": (title or "")[:250] or host, "group": group})
             indices[url] = len(refs)
         return indices[url]
 
@@ -96,10 +122,21 @@ def observe(
                 start -= 1
                 end += 1
             annotations.append({"start_index": start, "end_index": end, "url": url})
-    for a in sorted(annotations, key=lambda x: x.get("start_index", 0)):
+    uncertain = False
+    for a in sorted(
+        annotations, key=lambda x: x.get("start_index", 0) if isinstance(x.get("start_index", 0), int) else 0
+    ):
+        start, end = a.get("start_index"), a.get("end_index")
+        if not isinstance(start, int) or not isinstance(end, int) or not 0 <= start <= end <= len(text):
+            uncertain = True
+            continue
         ref = citation(a.get("url", ""), a.get("title", ""))
-        start, end = a.get("start_index", 0), a.get("end_index", 0)
-        if not ref or not offset <= start <= end <= len(text):
+        if not ref:
+            uncertain = True
+            continue
+        if start < offset:
+            # Multiple references can be anchored to the same span.
+            pieces.append({"text": "", "ref": ref})
             continue
         pieces.append({"text": text[offset:start], "ref": ref})
         offset = end
@@ -109,6 +146,9 @@ def observe(
     prose = " ".join(p["text"] for p in pieces)
     # A linked domain in a bibliography should not count as a brand mention.
     prose = re.sub(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", " ", prose, flags=re.I)
+    cited = any(r["group"] == "site" for r in refs)
+    if not official or not cited and (uncertain or not refs and not live):
+        cited = None
     return {
         "id": uuid4().hex,
         "created_at": datetime.now(UTC).isoformat(),
@@ -116,13 +156,17 @@ def observe(
         "mode": "web" if live else "import",
         "prompt": question.prompt,
         "brand": question.brand,
+        "segment": question.segment,
+        "provider": "openai" if live else "import",
+        "primed_competitors": [n for n in question.competitors if in_prompt(n, question.prompt)],
         "intent": question.intent,
-        "prompted": mentioned(question.brand, question.prompt)
+        "prompted": in_prompt(question.brand, question.prompt)
         or bool(
-            official and re.search(r"(?<![\w-])" + re.escape(official) + r"(?![\w.-])", question.prompt, re.I)
+            official
+            and re.search(r"(?<![\w-])" + re.escape(official) + r"(?![\w-]|\.\w)", question.prompt, re.I)
         ),
         "mentioned": mentioned(question.brand, prose),
-        "cited": any(r["group"] == "site" for r in refs) if official and (refs or live) else None,
+        "cited": cited,
         "competitors": {name: mentioned(name, prose) for name in question.competitors},
         "text": text,
         "parts": pieces,

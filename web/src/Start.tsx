@@ -1,3 +1,4 @@
+import { RevisionGuide } from "./workspace/Revision";
 import { useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -73,9 +74,14 @@ export function AuditForm({
     value: brief[key],
     onChange: (e: { target: { value: string } }) => setBrief((x) => ({ ...x, [key]: e.target.value })),
   });
+  const rulesFile = !draft && !previous && /\/robots\.txt(?:[?#].*)?$/.test(brief.url.trim());
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (rulesFile) {
+      location.hash = "#robots&url=" + encodeURIComponent(brief.url.trim());
+      return;
+    }
     setError("");
     setBusy(true);
     onBusy?.(true);
@@ -102,7 +108,15 @@ export function AuditForm({
         </>
       ) : (
         <>
-          {revision ? "Test draft" : published ? "Check live page" : previous ? "Run again" : "Run audit"}
+          {rulesFile
+            ? "Check rules"
+            : revision
+              ? "Test draft"
+              : published
+                ? "Check live page"
+                : previous
+                  ? "Run again"
+                  : "Run audit"}
           <ArrowRight size={18} />
         </>
       )}
@@ -167,6 +181,7 @@ export function AuditForm({
         )}
         {draft && (
           <div className="draft-box sl-stack">
+            {previous && <RevisionGuide editing report={previous} />}
             <div className="sl-grid2 price-fields">
               <label>
                 Product or business name

@@ -35,7 +35,7 @@ class FeedRow(BaseModel):
     store_country: Literal["US"] = "US"
     gtin: str | None = None
     mpn: Name | None = None
-    listing_has_variations: bool = False
+    listing_has_variations: bool = Field(False, strict=True)
     group_id: Name | None = None
     variant_dict: dict[Name, Name] | None = Field(None, max_length=20)
 
@@ -78,6 +78,13 @@ class FeedRow(BaseModel):
             or sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(reversed(value))) % 10
         ):
             raise ValueError("Check the GTIN length and check digit, or omit it if unassigned.")
+        return value
+
+    @field_validator("variant_dict", mode="before")
+    @classmethod
+    def distinct_keys(cls, value):
+        if isinstance(value, dict) and len({str(k).strip().casefold() for k in value}) != len(value):
+            raise ValueError("Use each variant option name once.")
         return value
 
     @model_validator(mode="after")

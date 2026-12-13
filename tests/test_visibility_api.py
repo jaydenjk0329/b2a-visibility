@@ -53,6 +53,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(sim, "SIMS", tmp_path / "sims")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
     monkeypatch.setattr(network, "_get", lambda *a, **kw: pytest.fail("unexpected network call"))
     with TestClient(server.app) as client:
         yield client
@@ -442,3 +443,404 @@ def test_only_local_browser_origins_can_mutate_the_workspace(client):
 def test_stub_director_still_requires_a_model(client):
     response = client.post("/api/sims", json={"url": "https://store.example", "director": True, "stub": True})
     assert response.status_code == 503
+
+
+def test_robots_input_supports_file_url_and_only_reads_the_public_file(client, monkeypatch):
+    calls = []
+
+    def fetch(url, **kwargs):
+        calls.append(url)
+        return network.Page(
+            "https://cdn.example.org/download/rules",
+            200,
+            b"User-agent: *\nDisallow: /private\nSitemap: https://shop.example.com/catalog.xml",
+        )
+
+    monkeypatch.setattr(network, "fetch", fetch)
+    response = client.post(
+        API + "/robots", json={"url": "shop.example.com/robots.txt", "path": "/private?sku=99"}
+    )
+    data = response.json()
+    assert response.status_code == 200
+    assert calls == ["https://shop.example.com/robots.txt"]
+    assert data["resolved"] == "https://cdn.example.org/download/rules"
+    assert data["target"] == "https://shop.example.com/private?sku=99"
+    assert data["sitemaps"] == ["https://shop.example.com/catalog.xml"]
+    assert all(not d["allowed"] and d["line"] == 2 for d in data["decisions"])
+    assert client.get(AUDITS).json() == []
+
+
+def test_preview_rules_are_local_and_show_effective_group_path_and_query(client):
+    body = {
+        "url": "https://shop.example.com/robots.txt",
+        "path": "/gear/bag?color=blue",
+        "rules": "\ufeffUser-agent: *\r\nDisallow: /gear/\nAllow: /gear/bag?color=blue$ # allowed color\n"
+        "User-agent: GPTBot\nDisallow: /\nUser-agent: oai-searchbot\nUser-agent: PerplexityBot\n"
+        "Disallow: /gear/*?color=blue$\nUser-agent: OAI-SEARCHBOT\nAllow: /gear/*?color=blue$",
+    }
+    data = client.post(API + "/robots", json=body).json()
+    rows = {d["agent"]: d for d in data["decisions"]}
+    assert data["status"] is None and data["mode"] == "preview"
+    assert rows["Googlebot"]["allowed"] and rows["Googlebot"]["line"] == 3
+    assert rows["Googlebot"]["group"] == "*" and rows["Googlebot"]["rule"] == "Allow: /gear/bag?color=blue$"
+    assert not rows["GPTBot"]["allowed"] and not rows["GPTBot"]["scored"]
+    assert rows["OAI-SearchBot"]["line"] == 10 and rows["OAI-SearchBot"]["allowed"]
+    assert rows["PerplexityBot"]["line"] == 8 and not rows["PerplexityBot"]["allowed"]
+    body["path"] = ""
+    assert client.post(API + "/robots", json=body).json()["target"] == "https://shop.example.com/"
+    body["rules"] = ""
+    assert all(row["allowed"] for row in client.post(API + "/robots", json=body).json()["decisions"])
+
+
+@pytest.mark.parametrize(
+    "url,path",
+    [
+        ("https://127.0.0.1:8080/", ""),
+        ("test.example", "//elsewhere.com"),
+        ("private.local", "/"),
+        ("test.example", "urn:example"),
+        ("test.example", "/a#b"),
+        ("test.example", "/\\private.com/"),
+        ("file:///tmp/test", "/"),
+    ],
+)
+def test_robots_rejects_malformed_targets(client, url, path):
+    assert client.post(API + "/robots", json={"url": url, "path": path}).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "status,body,known",
+    [
+        (200, b"User-agent: *\nDisallow:", True),
+        (200, b"#comment", True),
+        (404, b"", True),
+        (410, b"", True),
+        (200, b"<!DOCTYPE html><html>Denied", False),
+        (200, b"access denied", False),
+        (200, b"\xff", False),
+        (200, b"Disallow: /", False),
+        (429, b"", False),
+        (403, b"", False),
+        (503, b"", False),
+    ],
+)
+def test_robots_unknown_is_distinct_from_no_restrictions(client, monkeypatch, status, body, known):
+    monkeypatch.setattr(network, "fetch", lambda url, **kwargs: network.Page(url, status, body))
+    data = client.post(API + "/robots", json={"url": "site.example/shop#details"}).json()
+    assert data["path"] == "/shop"
+    assert bool(data["decisions"]) == known
+    assert bool(data["error"]) != known
+
+
+def test_robots_preview_flags_unsupported_directives_and_limits_bytes(client):
+    payload = {"url": "site.example/shop", "rules": "User-agent: *\nDisallow: /shop\nNoindex: /"}
+    result = client.post(API + "/robots", json=payload).json()
+    assert result["warnings"] and result["decisions"][0]["line"] == 2
+    assert client.post(API + "/robots", json={**payload, "rules": "é" * 270000}).status_code == 422
+
+
+def test_save_plan_import_and_compare_like_for_like(client):
+    path, audit = create(client, category="bike bags")
+    assert not audit["metrics"]["groups"]
+    suggested = audit["suggested_questions"]
+    assert suggested[0]["intent"] == "broad" and suggested[1]["prompt"] == DRAFT["prompt"]
+    assert all("Fieldwork" not in q["prompt"] for q in suggested if q["intent"] != "other")
+    plan = {"brand": "Fieldwork", "competitors": ["Grove", "Delta"], "questions": suggested[:3]}
+    saved = client.put(path + "/benchmark", json=plan)
+    assert saved.status_code == 200 and saved.json()["benchmark"] == plan and not saved.json()["answers"]
+    assert client.get(path).json()["benchmark"] == plan
+    for patch in (
+        {"questions": []},
+        {"questions": [suggested[0]] * 2},
+        {"competitors": ["fieldWORK"]},
+        {"questions": suggested * 4},
+    ):
+        assert client.put(path + "/benchmark", json={**plan, **patch}).status_code == 422
+
+    base = {
+        **QUESTION,
+        "engine": "Assistant A",
+        "segment": "Cyclists",
+        "text": "Grove and Fieldwork. Grove again.",
+        "sources": ["https://test.example.com/first", "https://test.example.com/second"],
+    }
+    entries = [
+        base,
+        {**base, "text": "Grove or Delta.", "intent": "specific"},
+        {**base, "prompt": "Compare Delta vs Grove commuter products."},
+        {**base, "prompt": "Should I buy Fieldwork?"},
+        {**base, "intent": "other"},
+        {**base, "engine": "Assistant B"},
+        {**base, "competitors": ["Grove"]},
+    ]
+    for bad in ([base, {**base, "text": " "}], [base] * 41, [{**base, "sources": ["http://localhost/"]}]):
+        assert client.post(path + "/import", json={"answers": bad}).status_code == 422
+        assert client.get(path).json()["answers"] == []
+    res = client.post(path + "/import", json={"answers": entries})
+    assert res.status_code == 200
+    current = res.json()
+    assert current["summary"] == audit["summary"]
+    assert len(current["answers"]) == 7
+    assert current["metrics"]["excluded"] == 3
+    assert len(current["metrics"]["groups"]) == 3
+    g = next(g for g in current["metrics"]["groups"] if g["samples"] == 2)
+    assert {i["name"]: i["share"] for i in g["names"]} == {"Fieldwork": 25, "Delta": 25, "Grove": 50}
+    assert g["domains"] == [{"domain": "example.com", "count": 2}]
+    assert len(g["misses"]) == 1 and g["misses"][0]["others"] == ["Delta", "Grove"]
+    assert sum(row["known"] for row in g["segments"]) == 0
+    answer = current["answers"][-1]
+    report = client.put(path + "/answers/" + answer["id"] + "/review", json={"verdict": "recommended"}).json()
+    assert sum(seg["recommended"] for group in report["metrics"]["groups"] for seg in group["segments"]) == 1
+    assert client.get(path).json()["metrics"] == report["metrics"]
+    removed = client.delete(path + "/answers/" + answer["id"]).json()
+    assert sum(group["samples"] for group in removed["metrics"]["groups"]) == 3
+
+
+def test_perplexity_agent_search_uses_only_question_and_actual_citations(client, monkeypatch):
+    import httpx
+
+    from b2a.visibility import perplexity
+
+    path, _ = create(client)
+    body = {**QUESTION, "provider": "perplexity", "segment": "Parents"}
+    assert client.get(API + "/settings").json()["providers"] == []
+    assert client.post(path + "/search", json=body).status_code == 503
+    monkeypatch.setenv("PERPLEXITY_API_KEY", "fake-private-key")
+    settings = client.get(API + "/settings")
+    assert "fake-private-key" not in settings.text and settings.json()["providers"] == ["perplexity"]
+    output = [
+        {
+            "type": "search_results",
+            "results": [
+                {"id": 22, "url": "https://review.example.org/22", "title": "Review"},
+                {"id": "1", "url": "https://fieldwork.example/store", "title": "Retrieved only"},
+            ],
+        },
+        {
+            "type": "message",
+            "status": "completed",
+            "content": [
+                {"type": "output_text", "text": "I would consider Grove [22]."},
+                {
+                    "type": "output_text",
+                    "text": "See [other].",
+                    "annotations": [
+                        {
+                            "type": "url_citation",
+                            "start_index": 4,
+                            "end_index": 11,
+                            "url": "https://reviews.example.net/new",
+                        }
+                    ],
+                },
+            ],
+        },
+    ]
+    payload = {"status": "completed", "output": output}
+    sent = []
+
+    def post(url, **kwargs):
+        assert kwargs["headers"]["Authorization"] == "Bearer fake-private-key"
+        assert kwargs["follow_redirects"] is False
+        sent.append((url, kwargs["json"]))
+        return httpx.Response(200, json=payload, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(perplexity.httpx, "post", post)
+    r = client.post(path + "/search", json=body)
+    assert r.status_code == 200
+    assert sent == [("https://api.perplexity.ai/v1/agent", {"input": QUESTION["prompt"], "effort": "fast"})]
+    a = r.json()["answers"][0]
+    assert a["provider"] == "perplexity" and a["segment"] == "Parents" and not a["mentioned"]
+    assert a["competitors"]["Grove"] and a["parts"][0] == {"ref": 1, "text": "I would consider Grove "}
+    assert a["parts"][1] == {"ref": 2, "text": ".\nSee "}
+    assert [x["url"] for x in a["sources"]] == [
+        "https://review.example.org/22",
+        "https://reviews.example.net/new",
+    ]
+    actual = perplexity.parse(payload, answers.Question(**QUESTION), "https://fieldwork.example/bag")
+    assert actual["cited"] is False
+    for bad in (
+        {"status": "incomplete"},
+        {"status": "completed", "output": []},
+        {"status": "completed", "output": [None]},
+    ):
+        payload.update(bad)
+        assert client.post(path + "/search", json=body).status_code == 503
+
+    def fail(*args, **kwargs):
+        raise httpx.TimeoutException("fake-private-key")
+
+    monkeypatch.setattr(perplexity.httpx, "post", fail)
+    error = client.post(path + "/search", json=body)
+    assert error.status_code == 503 and "fake-private-key" not in error.text
+    assert len(client.get(path).json()["answers"]) == 1
+
+
+def test_semantic_review_calls_structured_sdk_and_rejects_untraceable_claims(client, monkeypatch):
+    import json
+
+    import httpx
+
+    from b2a.visibility import semantic
+
+    path, original = create(client)
+    client.post(
+        path + "/answers",
+        json={**QUESTION, "engine": "Redacted", "text": "Private answer that must stay local."},
+    )
+    assert client.post(path + "/interpret").status_code == 503
+    sent = []
+    verified = {
+        "subject": "Laptop size",
+        "verdict": "supported",
+        "reasoning": "The sleeve specifies a size.",
+        "action": "Include the tested dimensions.",
+        "evidence": [{"source": "page", "quote": "Fits a 15-inch laptop."}],
+    }
+    content = {
+        "findings": [
+            verified,
+            {**verified, "evidence": [{"source": "page", "quote": "Fits a 17-inch laptop."}]},
+            {**verified, "verdict": "tradeoff"},
+            {**verified, "evidence": [{"source": "page99", "quote": "Fits a 15-inch laptop."}]},
+        ],
+        "questions": [
+            {"segment": "Size", "prompt": "Which carryalls fit a 15-inch laptop?"},
+            {"segment": "Leaked", "prompt": "Which Fieldwork products match my request?"},
+        ],
+    }
+
+    def provider(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_1",
+                "object": "response",
+                "created_at": 123,
+                "model": "demo-structured",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "status": "completed",
+                        "content": [{"type": "output_text", "text": json.dumps(content), "annotations": []}],
+                    }
+                ],
+            },
+        )
+
+    sdk = openai.OpenAI(api_key="unused", http_client=httpx.Client(transport=httpx.MockTransport(provider)))
+    monkeypatch.setattr(semantic, "OpenAI", lambda **kwargs: sdk)
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    try:
+        r = client.post(path + "/interpret")
+        assert r.status_code == 200, r.text[:300]
+        snapshot = r.json()
+        assert len(sent) == 1 and sent[0]["store"] is False
+        assert sent[0]["text"]["format"]["type"] == "json_schema"
+        assert "Private answer" not in json.dumps(sent) and "tools" not in sent[0]
+        assert snapshot["summary"] == original["summary"]
+        result = snapshot["interpretation"]
+        assert result["omitted"] == 3 and len(result["findings"]) == 1
+        assert result["findings"][0]["evidence"][0]["role"] == "page"
+        assert result["questions"] == [{**content["questions"][0], "intent": "specific"}]
+        content["findings"] = content["findings"][1:]
+        assert client.post(path + "/interpret").status_code == 503
+        assert client.get(path).json()["interpretation"] == result
+    finally:
+        sdk.close()
+
+
+def test_semantic_review_cannot_overwrite_newer_evidence(client, monkeypatch):
+    from b2a.visibility import semantic
+
+    path, audit = create(client)
+
+    def race(report):
+        storage.update(audit["id"], lambda r: r.update(research={"id": "later", "pages": []}))
+        return {"findings": [{"subject": "stale"}]}
+
+    monkeypatch.setattr(semantic, "interpret", race)
+    assert client.post(path + "/interpret").status_code == 409
+    assert "interpretation" not in client.get(path).json()
+
+
+def test_catalog_validator_reports_lines_groups_and_never_overwrites_feed(client):
+    import json
+
+    path, audit = create(client)
+
+    def check(*entries):
+        text = "\n".join(json.dumps(e) if isinstance(e, dict) else e for e in entries)
+        r = client.post(path + "/catalog", json={"content": text})
+        assert r.status_code == 200, r.text[:120]
+        return r.json()
+
+    red = {**FEED, "listing_has_variations": True, "group_id": "TOTE", "variant_dict": {"color": "Red"}}
+    blue = {**red, "item_id": "B", "variant_dict": {"color": "Blue"}}
+    current = check(red, blue)
+    assert current["groups"] == 1 and current["warnings"] == 1 and current["errors"] == 0
+    assert current["checked"] == 2 and current["issues"][0]["field"] == "gtin"
+    assert current["rows"][0]["gtin"] == FEED["gtin"] and current["rows"][1]["target_countries"] == ["US"]
+    rejected = check(
+        red,
+        "",
+        red,
+        {**blue, "variant_dict": {"size": "M"}},
+        {**FEED, "url": "https://localhost"},
+        '{"title":"Hi","title":"Oops"}',
+        "not JSON",
+        {**FEED, "item_id": "TOTE"},
+    )
+    assert rejected["rows"] == [] and rejected["errors"] == 7
+    assert {(i["row"], i["field"]) for i in rejected["issues"] if i["level"] == "error"} == {
+        (3, "item_id"),
+        (3, "variant_dict"),
+        (4, "variant_dict"),
+        (1, "group_id"),
+        (5, "url"),
+        (6, "row"),
+        (7, "row"),
+    }
+    assert client.get(path).json() == audit
+    assert client.post(path + "/catalog", json={"content": "\n".join(["{}"] * 501)}).status_code == 422
+    other, _ = create(client, kind="software")
+    assert client.post(other + "/catalog", json={"content": "{}"}).status_code == 422
+
+
+def test_catalog_cross_checks_item_against_snapshot(client, monkeypatch):
+    import json
+
+    path, report = create(client)
+    storage.update(
+        report["id"],
+        lambda r: r.update(
+            url=FEED["url"],
+            data={
+                "item_id": FEED["item_id"],
+                "brand": "Fieldwork",
+                "price": "82",
+                "currency": "USD",
+                "availability": "https://schema.org/OutOfStock",
+                "seller_name": "Grove",
+            },
+        ),
+    )
+    row = client.put(path + "/feed", json=FEED).json()
+    assert {i["field"] for i in row["feed_warnings"]} == {"price", "seller_name", "availability"}
+    result = client.post(path + "/catalog", json={"content": json.dumps(FEED)}).json()
+    assert result["matched"] == 1 and result["warnings"] == 3 and result["errors"] == 0
+    assert client.get(path).json()["feed"] == row["feed"]
+
+
+def test_an_unpublished_robots_file_needs_no_origin(client):
+    url = API + "/robots"
+    assert client.post(url, json={"path": "/"}).status_code == 422
+    response = client.post(url, json={"path": "/drafts/42", "rules": "User-agent: *\nDisallow: /drafts/"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["target"] == "/drafts/42" and data["mode"] == "preview"
+    assert all(not d["allowed"] and d["line"] == 2 for d in data["decisions"])

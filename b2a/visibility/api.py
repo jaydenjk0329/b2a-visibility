@@ -7,7 +7,7 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import answers, storage
+from . import answers, benchmark, catalog, research, robots, storage
 from .audit import Brief, audit
 from .example import example
 from .feed import FeedRow
@@ -28,10 +28,19 @@ def _capacity():
         _slots.release()
 
 
+def _present(report):
+    return {
+        **report,
+        "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
+        "metrics": benchmark.metrics(report["answers"]),
+        "suggested_questions": benchmark.suggestions(report),
+    }
+
+
 def _required(report):
     if report is None:
         raise HTTPException(404, "This report is unavailable. It may have been deleted.")
-    return report
+    return _present(report)
 
 
 def _saved(audit_id):
@@ -42,9 +51,23 @@ def _saved(audit_id):
 def settings():
     return {
         "sources": SOURCES,
-        "web_search": bool(os.getenv("OPENAI_API_KEY")),
+        "web_search": bool(os.getenv("OPENAI_API_KEY", "").strip()),
+        "providers": [
+            name
+            for name, key in (("openai", "OPENAI_API_KEY"), ("perplexity", "PERPLEXITY_API_KEY"))
+            if os.getenv(key, "").strip()
+        ],
         "shoppers": bool(os.getenv("ANTHROPIC_API_KEY")),
     }
+
+
+@router.post("/robots")
+def check_robots(body: robots.RobotsInput):
+    with _capacity():
+        try:
+            return robots.inspect(body)
+        except InvalidURL as exc:
+            raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/audits")
@@ -63,7 +86,7 @@ def create(brief: Brief):
             raise HTTPException(422, "Choose a previous audit of this same URL.")
     with _capacity():
         try:
-            return storage.save(audit(brief))
+            return _present(storage.save(audit(brief)))
         except InvalidURL as exc:
             raise HTTPException(422, str(exc)) from exc
         except ReadError as exc:
@@ -73,7 +96,7 @@ def create(brief: Brief):
 @router.get("/audits/{audit_id}")
 def report(audit_id: str):
     if audit_id in {"example", "example-revised"}:
-        return example(audit_id == "example-revised")
+        return _present(example(audit_id == "example-revised"))
     return _saved(audit_id)
 
 
@@ -109,10 +132,14 @@ def attach(audit_id: str, body: answers.ImportAnswer):
 
 
 @router.post("/audits/{audit_id}/search")
-def search(audit_id: str, body: answers.Question):
+def search(audit_id: str, body: answers.SearchQuestion):
     with _capacity():
         try:
-            return _add(audit_id, answers.live_answer(body, _saved(audit_id)["url"]))
+            if body.provider == "perplexity":
+                from .perplexity import live_answer
+            else:
+                live_answer = answers.live_answer
+            return _add(audit_id, live_answer(body, _saved(audit_id)["url"]))
         except answers.SearchUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -144,3 +171,63 @@ def save_feed(audit_id: str, body: FeedRow):
         report["feed"] = body.row()
 
     return _required(storage.update(audit_id, save))
+
+
+@router.post("/audits/{audit_id}/catalog")
+def check_catalog(audit_id: str, body: catalog.CatalogInput):
+    with _capacity():
+        report = _saved(audit_id)
+        if report["kind"] != "product":
+            raise HTTPException(422, "Choose a product audit to review a catalog.")
+        try:
+            return catalog.check(report, body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/research")
+def investigate(audit_id: str, body: research.ResearchInput):
+    with _capacity():
+        try:
+            snapshot = research.investigate(_saved(audit_id), body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    def apply(report):
+        report["research"] = snapshot
+        report.pop("interpretation", None)
+
+    return _required(storage.update(audit_id, apply))
+
+
+@router.post("/audits/{audit_id}/interpret")
+def interpret(audit_id: str):
+    from .semantic import interpret as review
+
+    with _capacity():
+        original = _saved(audit_id)
+        try:
+            result = review(original)
+        except answers.SearchUnavailable as exc:
+            raise HTTPException(503, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    def apply(report):
+        if report.get("research", {}).get("id") != original.get("research", {}).get("id"):
+            raise HTTPException(409, "The evidence changed during this review. Run the review again.")
+        report["interpretation"] = result
+
+    return _required(storage.update(audit_id, apply))
+
+
+@router.put("/audits/{audit_id}/benchmark")
+def plan(audit_id: str, body: benchmark.Plan):
+    return _required(storage.update(audit_id, lambda r: r.update(benchmark=body.model_dump())))
+
+
+@router.post("/audits/{audit_id}/import")
+def attach_samples(audit_id: str, body: benchmark.Samples):
+    source = _saved(audit_id)["url"]
+    observations = [answers.import_answer(item, source) for item in body.answers]
+    return _required(storage.update(audit_id, lambda r: r.update(answers=observations[::-1] + r["answers"])))

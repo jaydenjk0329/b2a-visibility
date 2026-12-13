@@ -90,4 +90,46 @@ def example(revised=False):
             "note": "The answer mentions the pack but leaves two requirements unresolved.",
         }
         result["answers"][1]["review"] = {"verdict": "absent", "note": ""}
+    for answer in result["answers"]:
+        answer["competitors"] = {name: name in answer["text"] for name in ("Junction", "Bridge")}
+    result["research"] = sample_scan(result)
     return result
+
+
+def sample_scan(report):
+    """Reuse the reading and comparison logic without contacting any site."""
+    from .research import _details, _gaps
+    from .robots import Policy
+
+    rows = []
+    for role, topic, url, body in [
+        (
+            "site",
+            "Policies",
+            "https://fieldwork.example/returns",
+            "<h1>Returns and exchanges</h1><p>Free returns within 30 days on full-price bags.</p>",
+        ),
+        (
+            "source",
+            "Outside",
+            DEMO.source_url,
+            "<h1>Drift field test</h1><p>We rode with the Fieldwork Drift for a week. The laptop sleeve has room for a 16-inch computer.</p>",
+        ),
+        (
+            "competitor",
+            "Competitor",
+            "https://junction.example/bags/metro",
+            """<h1>Metro 24L</h1><p>The Junction waterproof commuter backpack fits a 15-inch laptop. Free returns. In stock. $128.</p>
+         <script type="application/ld+json">{"@type":"Product","name":"Metro 24L","brand":"Junction","offers":{"price":128,"priceCurrency":"USD","availability":"InStock","seller":"Junction"}}</script>""",
+        ),
+    ]:
+        page = Page(url, 200, body.encode())
+        rows.append({"topic": topic, **_details(page, extract(body, url), role, report, Policy(""))})
+    return {
+        "id": "demo",
+        "created_at": None,
+        "settings": {"site_pages": 1, "competitors": [rows[2]["url"]], "sources": [DEMO.source_url]},
+        "pages": rows,
+        "read": len(rows),
+        "opportunities": _gaps(report, rows),
+    }

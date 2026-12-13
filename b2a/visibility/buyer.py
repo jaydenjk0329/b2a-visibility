@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal, InvalidOperation
 
+from . import context
 from .extract import clean
 
 MONEY = r"(?:(?:[$€£¥]|\b(?:USD|GBP|EUR|CAD|AUD|JPY)\s+)\s*\d+(?:,\d+)*(?:\.\d+)?|\b\d+(?:,\d+)*(?:\.\d+)?\s*(?:USD|GBP|EUR|CAD|AUD|JPY|dollars?|euros?|pounds?)\b)"
@@ -16,6 +17,7 @@ BUDGET = re.compile(
     re.I,
 )
 MEASURE = r"\d+(?:[.,]\d+)?\s*[-–]?\s*(?:inches|inch|in\b|cm|mm|hours?|hrs?|minutes?|days?|months?|years?|kg|mg|ml|lb[s]?|oz|liters?|litres?|gb|tb|mah|users?|seats?|people|watts?|l\b|g\b|%)"
+MEASURE_RE = re.compile(r"\b" + MEASURE, re.I)
 AUDIENCE = re.compile(
     r"\b(?:built|made|designed|ideal|intended|best|perfect|great|recommended|suited|tailored|created|useful|especially)\s+for\s+"
     r"(?!everyone\b|anyone\b|all\b|you\b|the best\b|life\b|free\b|every\b)[\w-]+(?:\s+[\w-]+){0,6}"
@@ -29,7 +31,7 @@ COMPARISON = re.compile(
 DETAIL = re.compile(
     r"\b(?:"
     + MEASURE
-    + r"|fits?\s+\d|compatible with|supports?\s+\w+|includes?\s+\w+|made (?:from|of)|materials?|integrates? with|capacity|unlimited|offline|waterproof|specifications?)",
+    + r"|fits?\s+\d|compatible with|supports?\s+\w+|includes?\s+\w+|(?:has|features?)\s+an?\s+(?!(?:better|great|amazing|nice|good|best)\b)[\w-]+\s+[\w-]+|made (?:from|of)|materials?|integrates? with|capacity|unlimited|offline|waterproof|specifications?)",
     re.I,
 )
 PROOF = re.compile(
@@ -241,6 +243,15 @@ def _price_match(budget: re.Match, text: str, data: dict) -> tuple[str, str]:
     if not values:
         return "missing", "No item price was found."
     price = next(iter(values.values()))
+    for match in PRICE.finditer(text):
+        if _amount(match[0]) == _amount(price):
+            _, _, snippet = context.passage(text, match)
+            if re.search(
+                r"\b(?:starting (?:at|from)|as low as|from|first (?:month|year)|introductory|members? only|after rebate|billed annually|per seat|per user)\b",
+                snippet,
+                re.I,
+            ):
+                return "review", f"Check the quantity, eligibility and billing terms. {snippet}"
     amount = _amount(price)
     if (
         amount is None
@@ -261,7 +272,7 @@ _STOP = set(
 
 
 def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
-    """Flag literal matches only. Never turn a word match into a purchase verdict."""
+    """Link a requirement to a local passage, tracking exclusions and conflicts."""
     rows = []
     rest = prompt
     if budget := BUDGET.search(prompt):
@@ -286,19 +297,10 @@ def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
         )
         if need.isalpha() and len(need) >= 4 and not need.endswith("s"):
             pattern += "s?"
-        match = re.search(r"(?<!\w)" + pattern + r"(?!\w)", text, re.I)
-        state, evidence = "missing", "No exact wording found. Check for synonyms."
-        if match:
-            before = text[max(0, match.start() - 28) : match.start()]
-            negated = re.search(
-                r"\b(?:not|no|without|never|isn’t|isn't|doesn’t|doesn't)\s+(?:\w+\s+){0,2}$", before, re.I
-            )
-            after = text[match.end() : match.end() + 35]
-            negated = negated or re.match(
-                r"\s+(?:is |are )?(?:excluded|unavailable|not\s+(?:included|offered|supported|available))\b",
-                after,
-                re.I,
-            )
-            state, evidence = ("review" if negated else "found"), clip(text, match)
-        rows.append({"label": need, "state": state, "evidence": evidence})
+        candidate = re.compile(r"(?<!\w)" + pattern + r"(?!\w)", re.I)
+        state, reason, quote = context.constraint(need, candidate, text, data.get("title", ""))
+        if state == "found" and data.get("ambiguous"):
+            state, reason = "review", "Several offers are present. Check this variant."
+        evidence = clean(reason + " " + quote)
+        rows.append({"label": need, "state": state, "evidence": evidence, "quote": quote, "reason": reason})
     return rows

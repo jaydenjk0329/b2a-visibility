@@ -29,7 +29,7 @@ LIVE = b"""<!doctype html><html lang="en"><head>
   "offers":{"@type":"Offer","price":"79","priceCurrency":"USD","availability":"https://schema.org/InStock",
     "seller":{"@type":"Organization","name":"Station Shop"}}
 }</script></head><body><h1>Commuter bag</h1>
-<p>Designed for cyclists. Holds 6 liters. Ships in 2 days.</p>
+<p>Designed for cyclists. Holds 6 liters. Ships in 2 days.</p><a href="/returns">Return policy</a>
 <script>document.body.insertAdjacentHTML("beforeend","<p>$79 in stock. Free returns.</p><button>Add to cart</button>")</script>
 </body></html>"""
 
@@ -44,7 +44,7 @@ def browser():
 
 @pytest.fixture
 def page(browser, tmp_path, monkeypatch):
-    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY"):
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "PERPLEXITY_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(storage, "DATABASE", tmp_path / "test.sqlite")
     monkeypatch.setattr(sim, "SIMS", tmp_path / "sims")
@@ -53,7 +53,21 @@ def page(browser, tmp_path, monkeypatch):
         if url.endswith("/robots.txt"):
             return network.Page(url, 200, b"User-agent: GPTBot\nDisallow: /")
         if url.startswith("https://news.example/"):
-            return network.Page(url, 200, b"<p>We tried the Cypress bag.</p>")
+            return network.Page(
+                url, 200, b"<p>We tried the Cypress bag for 12 days and recommend it for commuters.</p>"
+            )
+        if url == "https://shop.example/returns":
+            return network.Page(
+                url, 200, b"<h1>Returns</h1><p>Free returns within 30 days on full-price bags.</p>"
+            )
+        if url == "https://grove.example.net/tote":
+            return network.Page(
+                url,
+                200,
+                LIVE.replace(b"Cypress", b"Grove")
+                .replace(b"Commuter bag", b"Town Tote")
+                .replace(b"79", b"129"),
+            )
         if url == "https://shop.example/bag":
             return network.Page(url, 200, LIVE)
         raise AssertionError(f"Unexpected network request to {url}")
@@ -470,3 +484,293 @@ def test_saved_shopper_report_reopens_and_downloads_locally(page, monkeypatch):
     assert download.value.path().read_bytes().startswith(b"%PDF")
     link(page, "View page audit").click()
     expect(page.get_by_role("heading", name="Drift 22L Backpack")).to_be_visible()
+
+
+def test_standalone_robots_test_preview_and_compare(page):
+    pg = page
+    link(pg, "robots.txt").click()
+    pg.get_by_label("Page or robots.txt URL").fill("shop.example/robots.txt")
+    pg.get_by_label("Path to test").fill("/bag")
+    button(pg, "Check robots.txt").click()
+    output = pg.locator("#robot-output")
+    expect(output).to_contain_text("https://shop.example/bag")
+    expect(output.locator(".robot-decision").filter(has_text="GPTBot")).to_contain_text("Blocked")
+    button(pg, "Try edits").click()
+    expect(pg.get_by_label("Rules to test")).to_have_value("User-agent: GPTBot\nDisallow: /")
+    pg.get_by_label("Rules to test").fill(
+        "User-agent: Googlebot\nDisallow: /bag\nUser-agent: GPTBot\nDisallow: /"
+    )
+    button(pg, "Test rules").click()
+    expect(output).to_contain_text("Search access restricted")
+    google = output.locator(".robot-decision").filter(has_text="Googlebot")
+    expect(google).to_contain_text("Was allowed")
+    expect(google).to_contain_text("Line 2")
+    expect(google).to_contain_text("Disallow: /bag")
+    with pg.expect_download() as event:
+        button(pg, "Save file").click()
+    assert "Disallow: /bag" in event.value.path().read_text()
+    for width in (1366, 820, 740, 390, 320):
+        pg.set_viewport_size({"width": width, "height": 790})
+        no_overflow(pg)
+    pg.get_by_label("Path to test").fill("/another")
+    expect(output).not_to_contain_text("Search access restricted")
+    button(pg, "Test rules").click()
+    expect(output).to_contain_text("Both scored search crawlers allowed")
+    expect(output).not_to_contain_text("Was allowed")
+    link(pg, "Audit this page").click()
+    expect(pg.locator(".url-box input")).to_have_value("https://shop.example/another")
+
+
+def test_research_to_saved_questions_and_bulk_answers(page):
+    import csv
+
+    pg = page
+    root = pg.url.split("#")[0]
+    audits = root + "api/visibility/audits"
+    body = {"url": "https://shop.example/bag", "category": "cycling bags", "prompt": PROMPT}
+    report = pg.request.post(audits, data=body).json()
+    api = audits + "/" + report["id"]
+    pg.goto(f"{root}#audit={report['id']}&tab=research")
+    pg.get_by_label("Follow links from").select_option("1")
+    pg.get_by_label("Competing product URLs").fill("https://grove.example.net/tote")
+    pg.get_by_label("Outside review URLs").fill("news.example/test")
+    button(pg, "Check pages").click()
+    expect(pg.get_by_text("3 of 3 pages read")).to_be_visible()
+    expect(pg.locator(".offer-grid")).to_contain_text("Town Tote")
+    expect(pg.locator(".offer-grid")).to_contain_text("129")
+    pg.reload()
+    expect(pg.get_by_text("3 of 3 pages read")).to_be_visible()
+    pg.set_viewport_size({"width": 375, "height": 810})
+    no_overflow(pg)
+    tab(pg, "Answers")
+    button(pg, "Build question set").click()
+    dialog = pg.get_by_role("dialog")
+    button(dialog, "Grove").click()
+    expect(dialog.get_by_label("Tracked brand")).to_have_value("Cypress")
+    expect(dialog.get_by_label("Competitors")).to_have_value("Grove")
+    expect(dialog.get_by_label("Question 2", exact=True)).to_have_value(PROMPT)
+    dialog.get_by_label("Buyer segment").nth(1).fill("Cyclists")
+    button(dialog, "Remove question 3").click()
+    button(dialog, "Save question set").click()
+    expect(pg.get_by_text("2 saved questions")).to_be_visible()
+    pg.reload()
+    expect(pg.get_by_text("2 saved questions")).to_be_visible()
+    button(pg, "Test").nth(1).click()
+    expect(dialog.get_by_label("Exact question")).to_have_value(PROMPT)
+    expect(dialog.get_by_label("Other names to track")).to_have_value("Grove")
+    expect(dialog.get_by_label("Buyer segment")).to_have_value("Cyclists")
+    button(dialog, "Cancel").click()
+    button(pg, "Run question set").click()
+    expect(dialog).to_contain_text("PERPLEXITY_API_KEY")
+    button(dialog, "Close").click()
+    button(pg, "Import answers").click()
+    with pg.expect_download() as output:
+        button(dialog, "Download template").click()
+    entries = [json.loads(line) for line in output.value.path().read_text().splitlines()]
+    assert len(entries) == 2
+    for answer in entries:
+        answer.update(engine="Sample assistant")
+    entries[0].update(text="Grove is the best. https://grove.example.net/tote")
+    dialog.get_by_label("Answer data").fill(json.dumps(entries))
+    button(dialog, "Save imported answers").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Answer 2")
+    assert pg.request.get(api).json()["answers"] == []
+    entries[1].update(text="=Cypress is a good fit.", sources=["https://shop.example/bag"])
+    dialog.get_by_label("Answers file").set_input_files(
+        {
+            "name": "local.jsonl",
+            "mimeType": "text/plain",
+            "buffer": "\n".join(json.dumps(a) for a in entries).encode(),
+        }
+    )
+    expect(dialog.get_by_label("Answer data")).to_have_value(re.compile(".*Cypress is a good fit", re.S))
+    button(dialog, "Save imported answers").click()
+    expect(pg.locator(".answer-card")).to_have_count(2)
+    expect(pg.locator(".tracked-row")).to_have_count(2)
+    expect(pg.locator(".tracked-row").first).to_contain_text("50%")
+    pg.locator(".segment-breakdown summary").click()
+    expect(pg.locator(".segment-breakdown")).to_contain_text("Cyclists")
+    pg.locator(".competitor-misses button").click()
+    expect(pg.locator(".answer-card").last.locator(".answer-text")).to_be_visible()
+    with pg.expect_download() as output:
+        button(pg, "Answers CSV").click()
+    with output.value.path().open(encoding="utf-8-sig") as fp:
+        rows = list(csv.DictReader(fp))
+    assert rows[0]["answer"] == "'=Cypress is a good fit."
+    assert rows[0]["site_cited"] == "true" and rows[1]["other_mentions"] == "Grove"
+    no_overflow(pg)
+    saved = pg.request.get(api).json()
+    assert saved["summary"] == report["summary"] and saved["research"]["read"] == 3
+    newer = pg.request.post(audits, data=body).json()
+    pg.goto(f"{root}#audit={newer['id']}&tab=answers")
+    button(pg, "Build question set").click()
+    button(pg, "Use previous set (2)").click()
+    expect(dialog.get_by_label("Competitors")).to_have_value("Grove")
+    button(dialog, "Save question set").click()
+    expect(pg.get_by_text("2 saved questions")).to_be_visible()
+    assert not pg.request.get(audits + "/" + newer["id"]).json()["answers"]
+
+
+def test_explicit_multi_provider_run_stops_on_failure_and_keeps_successes(page, monkeypatch):
+    from b2a.visibility import answers, perplexity
+
+    pg = page
+    root = pg.url.split("#")[0]
+    audits = root + "api/visibility/audits"
+    calls = []
+    for key in ("OPENAI_API_KEY", "PERPLEXITY_API_KEY"):
+        monkeypatch.setenv(key, "fake")
+
+    def fake(q, site):
+        calls.append((q.provider, q.prompt))
+        if len(calls) == 3:
+            raise answers.SearchUnavailable("Simulated provider error")
+        result = answers.observe(q, site, "Cypress fits.", "Mock " + q.provider, live=True)
+        result["provider"] = q.provider
+        return result
+
+    monkeypatch.setattr(answers, "live_answer", fake)
+    monkeypatch.setattr(perplexity, "live_answer", fake)
+    report = pg.request.post(
+        audits,
+        data={
+            "name": "Commuter bag",
+            "description": "Bright reflective material.",
+            "brand": "Cypress",
+            "category": "cycling bags",
+        },
+    ).json()
+    plan = {"brand": "Cypress", "questions": report["suggested_questions"][:2]}
+    assert pg.request.put(audits + "/" + report["id"] + "/benchmark", data=plan).ok
+    # Load the new server settings once before switching routes. Reloading
+    # immediately after a hash change can cancel the lazy module in WebKit.
+    pg.reload()
+    expect(pg.get_by_role("heading", name="Recent audits")).to_be_visible()
+    pg.goto(f"{root}#audit={report['id']}&tab=answers")
+    button(pg, "Run question set").click()
+    dialog = pg.get_by_role("dialog")
+    dialog.get_by_label("Perplexity").check()
+    assert not calls
+    button(dialog, "Run 4 paid searches").click()
+    expect(dialog).to_contain_text("2 of 4 answers saved")
+    expect(dialog.get_by_role("alert")).to_contain_text("Simulated provider error")
+    assert calls == [
+        ("openai", plan["questions"][0]["prompt"]),
+        ("perplexity", plan["questions"][0]["prompt"]),
+        ("openai", plan["questions"][1]["prompt"]),
+    ]
+    button(pg, "Done").click()
+    expect(pg.locator(".discovery-group")).to_have_count(2)
+    pg.reload()
+    expect(pg.locator(".answer-card")).to_have_count(2)
+    button(pg, "Test again").first.click()
+    expect(dialog.get_by_label("Search provider")).to_have_value("perplexity")
+    assert len(calls) == 3
+
+
+def test_catalog_checks_then_exports_corrected_file_and_keeps_saved_item(page):
+    pg = page
+    pg.get_by_label("Website URL").fill("shop.example/robots.txt")
+    button(pg, "Check rules").click()
+    expect(pg.get_by_label("Page or robots.txt URL")).to_have_value("shop.example/robots.txt")
+    link(pg, "New audit").click()
+    pg.get_by_label("Website URL").fill("shop.example/bag")
+    button(pg, "Run audit").click()
+    tab(pg, "Product feed")
+    pg.get_by_label("Regular price").fill("98 USD")
+    button(pg, "Validate & save row").click()
+    expect(pg.locator(".feed-form")).to_contain_text("The audit found 79 USD.")
+    pg.locator(".catalog > summary").click()
+    button(pg, "Add saved row").click()
+    button(pg, "Add saved row").click()
+    button(pg, "Check catalog").click()
+    expect(pg.locator(".catalog-result")).to_contain_text("Already used on line 1")
+    expect(button(pg, "Download checked file")).to_have_count(0)
+    button(pg, "Line 2").first.click()
+    expect(pg.get_by_label("Catalog rows")).to_be_focused()
+    pg.get_by_label("Catalog rows").fill("")
+    button(pg, "Load sample variants").click()
+    button(pg, "Check catalog").click()
+    expect(pg.locator(".catalog-result")).to_contain_text("0 errors")
+    with pg.expect_download() as event:
+        button(pg, "Download checked file").click()
+    rows = [json.loads(line) for line in event.value.path().read_text().splitlines()]
+    assert len(rows) == 2 and rows[0]["variant_dict"] != rows[1]["variant_dict"]
+    pg.set_viewport_size({"width": 350, "height": 760})
+    no_overflow(pg)
+    pg.reload()
+    expect(pg.get_by_label("Stable item ID")).to_have_value("PACK-9")
+    expect(pg.get_by_label("Catalog rows")).to_have_value("")
+
+
+def test_research_question_scans_a_real_citation_and_uses_findings_in_draft(page):
+    pg = page
+    root = pg.url.split("#")[0]
+    audits = root + "api/visibility/audits"
+    r = pg.request.post(
+        audits,
+        data={
+            "url": "shop.example/bag",
+            "category": "commuter bags",
+            "prompt": "Find a bag under $60 with a 16-inch sleeve.",
+        },
+    ).json()
+    pg.goto(f"{root}#audit={r['id']}&tab=research")
+    button(pg, "Search or paste a reply").click()
+    dialog = pg.get_by_role("dialog")
+    expect(dialog.get_by_label("Question type")).to_have_value("other")
+    expect(dialog.get_by_label("Exact question")).to_have_value(re.compile("Cypress"))
+    dialog.get_by_label("Assistant or model").fill("Demo Assistant")
+    dialog.get_by_label("Answer", exact=True).fill("Cypress got a review. https://news.example/test")
+    button(pg, "Save answer").click()
+    expect(pg.locator(".source-finder")).to_contain_text("1 outside link from 1 reply")
+    button(pg, "Review").click()
+    expect(pg.get_by_label("Outside review URLs")).to_have_value("https://news.example/test")
+    pg.get_by_label("Follow links from").select_option("0")
+    button(pg, "Check pages").click()
+    expect(pg.get_by_text("1 of 1 pages read")).to_be_visible()
+    tab(pg, "Answers")
+    expect(pg.locator(".observations")).to_contain_text("1 answer excluded")
+    expect(pg.locator(".discovery-group")).to_have_count(0)
+    tab(pg, "Action plan")
+    with pg.expect_download() as event:
+        button(pg, "Download revision brief").click()
+    text = event.value.path().read_text()
+    assert "under $60" in text and "79 USD" in text and "SUGGESTED RETESTS" in text
+    button(pg, "Test new copy").click()
+    dialog.locator(".revision-guide summary").click()
+    expect(dialog.locator(".revision-guide")).to_contain_text("under $60")
+    expect(dialog.get_by_label("Draft copy")).to_have_value("This commuting bag carries a notebook.")
+    button(dialog, "Close").click()
+    assert pg.request.get(audits + "/" + r["id"]).json()["answers"][0]["intent"] == "other"
+
+
+def test_robots_rules_without_a_domain_do_not_require_a_public_page(page):
+    pg = page
+    link(pg, "robots.txt").click()
+    button(pg, "Paste rules").click()
+    pg.get_by_label("Path to test").fill("/bags/red")
+    pg.get_by_label("Rules to test").fill("User-agent: *\nDisallow: /bags/\nAllow: /bags/blue")
+    button(pg, "Test rules").click()
+    expect(pg.locator(".robot-decisions")).to_contain_text("Search access restricted")
+    expect(pg.locator(".robot-decisions")).to_contain_text("Testing /bags/red")
+    expect(link(pg, "Audit this page")).to_have_count(0)
+
+
+def test_rules_file_upload_and_invalid_utf8(page):
+    pg = page
+    link(pg, "robots.txt").click()
+    button(pg, "Paste rules").click()
+    input = pg.locator('[aria-label="Choose rules file"]')
+
+    def load(data):
+        input.set_input_files({"name": "robots.txt", "mimeType": "text/plain", "buffer": data})
+
+    load(b"\xffbad data")
+    expect(pg.get_by_role("alert")).to_contain_text("UTF-8")
+    load(b"User-agent: Googlebot\nDisallow: /\nAllow: /docs/")
+    expect(pg.get_by_label("Rules to test")).to_have_value(re.compile("Googlebot"))
+    pg.get_by_label("Path to test").fill("/docs/welcome")
+    button(pg, "Test rules").click()
+    expect(pg.locator(".robot-decision").filter(has_text="Googlebot")).to_contain_text("Line 3")
+    expect(pg.locator(".robot-decision").filter(has_text="Googlebot")).to_contain_text("Allowed")

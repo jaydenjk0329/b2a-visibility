@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { Research, Interpretation, TestPrompt, Plan, Metrics, Provider } from "./intelligence";
 
 export const base = "/api/visibility";
 export const auditPath = (id = "") => `${base}/audits${id ? "/" + encodeURIComponent(id) : ""}`;
@@ -32,6 +33,8 @@ export const emptyBrief: Brief = {
 export type Status = "pass" | "partial" | "gap" | "unknown";
 export type Group = "Discovery" | "Relevance" | "Trust";
 export interface Check {
+  hold?: string;
+  coverage?: string;
   id: string;
   title: string;
   group: Group;
@@ -51,9 +54,13 @@ export interface Source {
 export interface Settings {
   sources: Record<string, Source>;
   web_search: boolean;
+  providers: Provider[];
   shoppers: boolean;
 }
 export interface Answer {
+  segment?: string;
+  provider?: Provider | "import";
+  primed_competitors?: string[];
   id: string;
   created_at: string;
   engine: string;
@@ -88,6 +95,14 @@ export interface Row extends Snapshot {
   completed: number;
 }
 export interface Report extends Snapshot {
+  method?: number;
+  suggestions?: { url: string; label: string; topic: string }[];
+  research?: Research;
+  interpretation?: Interpretation;
+  benchmark?: Plan;
+  metrics: Metrics;
+  suggested_questions: TestPrompt[];
+  claims?: { kind: string; quote: string; reason: string }[];
   previous_live_id?: string;
   demo: boolean;
   brand: string;
@@ -95,6 +110,7 @@ export interface Report extends Snapshot {
   brief: Brief;
   data: Record<string, string>;
   feed?: FeedRow;
+  feed_warnings?: { field: string; message: string }[];
   facts: {
     http: number | null;
     lang: string;
@@ -142,7 +158,10 @@ function detailMessage(detail: unknown) {
   if (typeof detail === "string") return detail;
   if (!Array.isArray(detail) || !detail[0]?.msg) return "Couldn’t complete this request. Please try again.";
   const { loc, msg } = detail[0];
-  const field = loc?.[1]?.replace?.("_", " ");
+  const field =
+    typeof loc?.[2] === "number" && ["answers", "questions"].includes(loc?.[1])
+      ? (loc[1] === "answers" ? "Answer " : "Question ") + (loc[2] + 1) + (loc[3] ? " · " + loc[3] : "")
+      : loc?.[1]?.replace?.("_", " ");
   return (field ? field + " — " : "") + msg.replace(/^Value error, /, "");
 }
 
@@ -202,7 +221,7 @@ export function download(file: string, value: string, type: string) {
 // A task's completion is separate from the immutable evidence and score.
 export function priorities(report: Report) {
   const rank = (c: Check) =>
-    c.status === "gap" ? (c.group === "Discovery" ? 0 : 1) : c.status === "partial" ? 2 : 3;
+    c.hold ? -1 : c.status === "gap" ? (c.group === "Discovery" ? 0 : 1) : c.status === "partial" ? 2 : 3;
   return report.checks.filter((c) => c.status !== "pass" && c.action).sort((a, b) => rank(a) - rank(b));
 }
 
@@ -211,6 +230,7 @@ export function comparison(current: Report, previous: Report) {
     .map((check) => ({ check, before: previous.checks.find((c) => c.id === check.id)?.status }))
     .filter((item) => item.before && item.before !== item.check.status);
   const comparable =
+    current.method === previous.method &&
     current.kind === previous.kind &&
     current.brief.url === previous.brief.url &&
     !current.warning &&

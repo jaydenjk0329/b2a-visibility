@@ -245,7 +245,9 @@ def test_kind_specific_questions_and_actions():
 def test_independent_domain_check_is_distinct_from_proof():
     source = extract("<article>Foxtail trial report</article>", URL)
     assert checks.external(URL, "Foxtail", source, "https://blogs.example.org/article")["status"] == "unknown"
-    assert checks.external(URL, "Foxtail", source, "https://magazine.example.net/article")["status"] == "pass"
+    assert (
+        checks.external(URL, "Foxtail", source, "https://magazine.example.net/article")["status"] == "partial"
+    )
     assert checks.external(URL, "Tail", source, "https://magazine.example.net/article")["status"] == "partial"
     assert checks.proof("We tested it.", "We tested it.", [])["status"] == "partial"
 

@@ -1,3 +1,4 @@
+import { BriefButton, RevisionGuide } from "./Revision";
 import { useState } from "react";
 import {
   ArrowRight,
@@ -59,6 +60,18 @@ function TaskButton({ check, report, update, busy }: Props & { check: Finding })
 }
 
 function ContextLink({ check, report, edit }: Props & { check: Finding }) {
+  if (check.id === "crawl" && report.url && !report.demo)
+    return (
+      <a className="sl-link" href={"#robots&url=" + encodeURIComponent(report.url)}>
+        Test robots.txt <ArrowRight size={15} />
+      </a>
+    );
+  if (["proof", "compare"].includes(check.id))
+    return (
+      <a className="sl-link" href={reportLink(report.id, "research")}>
+        Compare evidence <ArrowRight size={15} />
+      </a>
+    );
   if (check.id === "identity" && report.kind === "product")
     return (
       <a className="sl-link" href={reportLink(report.id, "feed")}>
@@ -198,8 +211,12 @@ export function Plan(props: Props) {
     <div className="sl-stack">
       <div className="sl-between">
         <h2>Action plan</h2>
-        {tasks.length > 0 && <CopyButton value={list} label="Copy checklist" />}
+        <div className="sl-actions">
+          <BriefButton report={report} />
+          {tasks.length > 0 && <CopyButton value={list} label="Copy checklist" />}
+        </div>
       </div>
+      <RevisionGuide report={report} />
       {!!tasks.length && (
         <div className="sl-stack plan-header">
           <div className="sl-between">
@@ -283,7 +300,8 @@ export function BuyerFit({ report, edit }: Props) {
           {report.needs.length ? (
             <>
               <p className="sl-small">
-                These are wording and price checks. Read the context before deciding if your offer fits.
+                We check price, wording, exclusions and size limits. Review the source before deciding whether
+                your offer fits.
               </p>
               <div>
                 {report.needs.map((n, i) => (

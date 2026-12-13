@@ -14,10 +14,11 @@ import {
   RotateCcw,
   UsersRound,
 } from "lucide-react";
+import { Research } from "./Research";
 import { AuditForm } from "../Start";
 import { Answers, AnswerResult, AnswerEvidence } from "./Answers";
 import { BuyerFit, Evidence, Findings, Plan } from "./Findings";
-import { Grade } from "./Observations";
+import { Grade, PrintedObservations } from "./Observations";
 import { Feed } from "./Feed";
 import { Loading, Modal, Notice, Score, SourceLinks, StatusPill, Unavailable } from "./UI";
 import {
@@ -114,6 +115,7 @@ function Changes({ report, prior }: { report: Report; prior: ReturnType<typeof u
 
 function Sidebar({ report }: { report: Report }) {
   const { summary: s, facts: f } = report;
+  const held = report.checks.some((c) => c.hold);
   const sims = useResource<{ id: string; status: string; audit_id?: string }[]>(
     report.demo ? undefined : "/api/sims"
   );
@@ -125,7 +127,13 @@ function Sidebar({ report }: { report: Report }) {
           <Score score={s.score} size={112} />
           <div>
             <h2 className="compact-title">
-              {s.score === null ? "Unscored" : report.url ? "Page readiness" : "Draft readiness"}
+              {held
+                ? "Score paused"
+                : s.score === null
+                  ? "Unscored"
+                  : report.url
+                    ? "Page readiness"
+                    : "Draft readiness"}
             </h2>
             <p className="sl-small">
               {s.assessed} of {report.checks.length} checks assessed
@@ -142,9 +150,11 @@ function Sidebar({ report }: { report: Report }) {
         </div>
         <div className="score-note">
           <p>
-            {s.score === null
-              ? "At least four checks need evidence for a score."
-              : "This measures evidence coverage. It can’t predict a recommendation."}
+            {held
+              ? "Review the flagged restrictions or conflicts, then rerun the audit."
+              : s.score === null
+                ? "At least four checks need evidence for a score."
+                : "This measures evidence coverage. It can’t predict a recommendation."}
           </p>
           <a className="sl-link" href="#method">
             <CircleHelp size={14} />
@@ -188,6 +198,11 @@ function Sidebar({ report }: { report: Report }) {
             <p className="draft-copy">{report.brief.description}</p>
           </details>
         )}
+        {report.url && !report.demo && (
+          <a className="sl-link" href={"#robots&url=" + encodeURIComponent(report.url)}>
+            Check robots.txt <ArrowRight size={15} />
+          </a>
+        )}
         {report.url && f.render_note && <p className="sl-small">{f.render_note}</p>}
       </section>
       <section className="sl-card sl-stack shopper-card">
@@ -217,6 +232,14 @@ function Printable({ report: r, settings }: { report: Report; settings: Settings
         recommendation is never guaranteed.
       </p>
       {r.warning && <p>{r.warning}</p>}
+      {r.checks
+        .filter((c) => c.hold)
+        .map((c) => (
+          <p key={c.id}>
+            <strong>Score paused · </strong>
+            {c.hold}
+          </p>
+        ))}
       {r.brief.prompt && <p>Buyer question · {r.brief.prompt}</p>}
       <h2>Checks and actions</h2>
       {r.checks.map((c) => (
@@ -250,6 +273,7 @@ function Printable({ report: r, settings }: { report: Report; settings: Settings
           ))}
         </>
       )}
+      <PrintedObservations report={r} />
       {!!r.answers.length && (
         <>
           <h2>{r.demo ? "Illustrative answers" : "Answer tests"}</h2>
@@ -258,10 +282,48 @@ function Printable({ report: r, settings }: { report: Report; settings: Settings
               <h3>{a.prompt}</h3>
               <p>
                 {a.engine} · {a.intent}
+                {a.segment && " · " + a.segment}
               </p>
               <AnswerResult answer={a} />
               <AnswerEvidence answer={a} demo={r.demo} />
               <Grade answer={a} />
+            </section>
+          ))}
+        </>
+      )}
+      {r.research && (
+        <>
+          <h2>Research · {r.research.read} pages read</h2>
+          {r.research.opportunities.map((item, i) => (
+            <section key={i}>
+              <h3>{item.title}</h3>
+              <p>{item.why}</p>
+              <p>“{item.quote}”</p>
+              <p>{item.url}</p>
+            </section>
+          ))}
+          {r.research.pages.map((item, i) => (
+            <section key={i}>
+              <h3>{item.title}</h3>
+              <p>{item.url}</p>
+              <p>{item.error || item.note || item.coverage?.label || item.index}</p>
+            </section>
+          ))}
+        </>
+      )}
+      {r.interpretation && (
+        <>
+          <h2>AI review · {r.interpretation.model}</h2>
+          {r.interpretation.findings.map((item, i) => (
+            <section key={i}>
+              <h3>{item.subject}</h3>
+              <p>{item.reasoning}</p>
+              {item.evidence.map((e, k) => (
+                <p key={k}>
+                  “{e.excerpt || e.quote}” · {e.url || e.title}
+                </p>
+              ))}
+              <p>{item.action}</p>
             </section>
           ))}
         </>
@@ -306,6 +368,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
     { id: "", name: "Overview" },
     { id: "plan", name: "Action plan", short: "Fixes", badge: count },
     { id: "fit", name: "Buyer fit" },
+    { id: "research", name: "Research" },
     { id: "answers", name: "Answers", badge: report.answers.length },
     ...(report.kind === "product" ? [{ id: "feed", name: "Product feed", short: "Feed" }] : []),
   ];
@@ -407,6 +470,28 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             </button>
           </Notice>
         )}
+        {!report.method && (
+          <Notice>
+            This report used earlier scoring rules. Rerun to check exclusions and conflicting evidence.
+          </Notice>
+        )}
+        {report.checks.some((c) => c.hold) && (
+          <section className="sl-card score-hold">
+            <h2 className="compact-title">Score paused for review</h2>
+            <ul>
+              {report.checks
+                .filter((c) => c.hold)
+                .map((c) => (
+                  <li key={c.id}>
+                    <strong>{c.title}</strong> · {c.hold}
+                  </li>
+                ))}
+            </ul>
+            <a className="sl-link" href={reportLink(report.id, "plan")}>
+              Review actions <ArrowRight size={15} />
+            </a>
+          </section>
+        )}
         {report.previous_live_id && (
           <label className="baseline-selector">
             Compare this page with
@@ -442,7 +527,12 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             </nav>
             {failure && <Notice error>{failure}</Notice>}
             {active === "" && <Findings {...common} />}
-            {active === "plan" && <Plan {...common} />}
+            {active === "plan" && (
+              <>
+                <Plan {...common} />
+              </>
+            )}
+            {active === "research" && <Research {...common} previous={live.data ?? prior.data} />}
             {report.url &&
               !report.demo &&
               !report.warning &&

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from "react";
-import { BookOpen, History as HistoryIcon, ScanLine, UsersRound } from "lucide-react";
+import { BookOpen, History as HistoryIcon, ScanLine, UsersRound, Bot } from "lucide-react";
 import type { Job } from "./types";
 import { Start } from "./Start";
 import { ZoomRoot } from "./Lightbox";
@@ -8,6 +8,7 @@ import { Loading, Unavailable } from "./workspace/UI";
 import { History } from "./workspace/History";
 import { Method } from "./workspace/Method";
 
+const Robots = lazy(() => import("./workspace/Robots"));
 const Audit = lazy(() => import("./workspace/Audit"));
 const Shoppers = lazy(() => import("./workspace/Shoppers"));
 const Dashboard = lazy(() => import("./Dashboard").then((m) => ({ default: m.Dashboard })));
@@ -33,6 +34,7 @@ function getRoute() {
 const nav = [
   { id: "new", label: "New audit", icon: ScanLine },
   { id: "history", label: "History", icon: HistoryIcon },
+  { id: "robots", label: "robots.txt", icon: Bot },
   { id: "shoppers", label: "Shopper tests", icon: UsersRound },
 ];
 
@@ -78,7 +80,7 @@ export function App() {
     return () => removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    document.title = `Shortlist · ${({ new: "AI visibility audit", method: "How it works", history: "History", audit: "Audit report", memory: "Panel memory" } as Record<string, string>)[key] || "Shopper tests"}`;
+    document.title = `Shortlist · ${({ new: "AI visibility audit", method: "How it works", robots: "robots.txt checker", history: "History", audit: "Audit report", memory: "Panel memory" } as Record<string, string>)[key] || "Shopper tests"}`;
     window.scrollTo(0, 0);
   }, [key, id, pid]);
 
@@ -92,6 +94,7 @@ export function App() {
   const config = settings.data;
   function content() {
     if (key === "new") return <Start key={url} initialURL={url} />;
+    if (key === "robots") return <Robots key={url} initialURL={url} />;
     if (key === "history") return <History />;
     if (key === "memory") return <Memory />;
     if (key === "job" && id) return <JobView id={id} />;

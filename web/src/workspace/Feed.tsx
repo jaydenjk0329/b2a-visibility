@@ -9,6 +9,7 @@ import {
   type Stock,
   type Update,
 } from "./model";
+import Catalog from "./Catalog";
 import { Notice, SourceLinks } from "./UI";
 
 const stocks: Record<Stock, string> = {
@@ -99,8 +100,8 @@ export function Feed({
           <span className="sl-small">US store · US delivery · USD</span>
         </div>
         <p className="sl-sub">
-          Prepare one OpenAI discovery row for a direct seller. Check the values against the live offer before
-          you download. Nothing gets submitted.
+          Prepare a direct-seller row or check a JSONL catalog for OpenAI product discovery. Review the live
+          offer before downloading. Nothing gets submitted.
         </p>
       </div>
       {report.demo && (
@@ -112,6 +113,7 @@ export function Feed({
           price empty unless you have a US listing.
         </Notice>
       )}
+      {!report.demo && <Catalog report={report} />}
       <form className="sl-card sl-stack feed-form" onSubmit={save}>
         <fieldset className="sl-stack" disabled={busy || report.demo}>
           <div>
@@ -246,6 +248,14 @@ export function Feed({
                 Add option
               </button>
             </div>
+          )}
+          {!edited && !!report.feed_warnings?.length && (
+            <Notice>
+              <strong>Check against this audit</strong>
+              {report.feed_warnings.map((note, i) => (
+                <p key={i}>{note.message}</p>
+              ))}
+            </Notice>
           )}
           {!!error && <Notice error>{error}</Notice>}
           {!report.demo && (

@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import buyer, checks, network
+from . import buyer, checks, context, network, research
 from .extract import Content, clean, extract
 from .network import Page, ReadError, Render, domain, normalize_url
 
@@ -184,7 +184,7 @@ def analyze(
             for key in ("index", "render")
         ]
 
-    needs, questions = [], []
+    needs, questions, claims = [], [], []
     language = snapshot.lang or raw.lang
     language_warning = bool(language and language.lower().split("-")[0] != "en")
     if warning or language_warning:
@@ -201,23 +201,50 @@ def analyze(
         comparison = buyer.find(buyer.COMPARISON, text)
         audience = buyer.find(buyer.AUDIENCE, text)
         evidence = buyer.find(buyer.PROOF, text)
-        needs = buyer.buyer_needs(brief.prompt, text, data)
+        ambiguous = max(raw.product_count, snapshot.product_count, raw.offer_count, snapshot.offer_count) > 1
+        needs = buyer.buyer_needs(brief.prompt, text, {**data, "ambiguous": ambiguous})
+        claims = context.evidence_sentences(text, buyer.PROOF, buyer.QUANTITY)
+        tradeoff = next(
+            (s for s in context.sentences(text) if buyer.COMPARISON.search(s) and buyer.DETAIL.search(s)), ""
+        )
         questions = buyer.questions(
             title[:80], kind, text, data, comparison, evidence or next(iter(links), ""), audience
         )
         results.extend(
-            checks.relevance(questions, needs, comparison, buyer.find(buyer.DETAIL, text), audience)
+            checks.relevance(
+                questions,
+                needs,
+                comparison,
+                (tradeoff[:220] if comparison else buyer.find(buyer.DETAIL, text)),
+                audience,
+            )
         )
         results.append(checks.proof(text, evidence, links))
     results.append(_outside(brief, url, brand, source))
     results.append(
         checks.check("identity", "unknown", warning) if warning else checks.identity(kind, snapshot, not page)
     )
+    # Critical conflicts can't be averaged away by unrelated passing checks.
+    for result in results:
+        if result["id"] in {"crawl", "index"} and result["status"] == "gap":
+            result["hold"] = result["summary"]
+        elif result["id"] == "needs" and any(n["state"] == "conflict" for n in needs):
+            result["hold"] = result["summary"]
+        elif result.get("coverage") == "adverse":
+            result["hold"] = (
+                "The supplied source contains potential criticism. Check it before drawing conclusions."
+            )
     if page and not warning and not data.get("description"):
         # A small, editable excerpt for trying revised copy when no description was published.
         data["excerpt"] = text[:1800]
     return {
         "id": uuid4().hex,
+        "method": 2,
+        "claims": claims,
+        "suggestions": research.suggestions(url, raw.links + (shown.links if shown else []))
+        if not warning
+        else [],
+        "passages": research.passages(text, brief.prompt) if not (warning or language_warning) else [],
         "created_at": datetime.now(UTC).isoformat(),
         "brief": brief.model_dump(),
         "title": title[:160],

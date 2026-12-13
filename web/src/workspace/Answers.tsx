@@ -12,6 +12,8 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { Benchmark, type Seed } from "./Benchmark";
+import { providerLabel, type Provider } from "./intelligence";
 import { Grade, Observations, PreviousAnswers, ReviewButton } from "./Observations";
 import { CopyButton, Modal, Notice, SourceLinks, StatusPill } from "./UI";
 import { dateText, message, type Answer, type Report, type Settings, type Update } from "./model";
@@ -37,27 +39,41 @@ function questions(report: Report) {
   };
 }
 
-function AddAnswer({
+export function AddAnswer({
   report,
   settings,
   update,
   busy,
   initial,
   close,
-}: Props & { initial: Intent | Answer; close: () => void }) {
+}: Props & { initial: Intent | Answer | Seed; close: () => void }) {
   // Reuse the question and tracked names only. A new observation requires a new reply.
-  const last = typeof initial === "string" ? undefined : initial;
+  const seed = typeof initial === "string" ? undefined : initial;
+  const last = seed && "mode" in seed ? seed : undefined;
+  const available = settings.providers;
+  const [provider, choose] = useState<Provider>(
+    last?.provider && last.provider !== "import" && available.includes(last.provider)
+      ? last.provider
+      : (available[0] ?? "openai")
+  );
+  const [segment, setSegment] = useState(seed?.segment ?? "");
   const [mode, setMode] = useState<"paste" | "web">(
-    last?.mode === "web" && settings.web_search ? "web" : "paste"
+    last?.mode === "web" && (!last.provider || last.provider === provider) && available.length > 0
+      ? "web"
+      : "paste"
   );
   const [intent, setIntent] = useState<Intent>(typeof initial === "string" ? initial : initial.intent);
   const [prompts, setPrompts] = useState(() => ({
     ...questions(report),
-    ...(last && { [last.intent]: last.prompt }),
+    ...(seed && { [seed.intent]: seed.prompt }),
   }));
   const prompt = prompts[intent];
-  const [brand, setBrand] = useState(last?.brand ?? report.brand);
-  const [competitors, setCompetitors] = useState(Object.keys(last?.competitors || {}).join(", "));
+  const [brand, setBrand] = useState(seed?.brand ?? report.brand);
+  const [competitors, setCompetitors] = useState(
+    (seed && Array.isArray(seed.competitors) ? seed.competitors : Object.keys(last?.competitors || {})).join(
+      ", "
+    )
+  );
   const [engine, setEngine] = useState(last?.mode === "import" ? last.engine : "");
   const [text, setText] = useState("");
   const [refs, setRefs] = useState("");
@@ -78,10 +94,10 @@ function AddAnswer({
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter(Boolean);
-    const body = { prompt, brand, intent, competitors: names };
+    const body = { prompt, brand, intent, segment, competitors: names };
     setError("");
     try {
-      if (web) await update("search", body);
+      if (web) await update("search", { ...body, provider });
       else await update("answers", { ...body, engine, text, sources });
       close();
     } catch (e) {
@@ -117,11 +133,23 @@ function AddAnswer({
               Web search
             </button>
           </div>
-          {web && !settings.web_search && (
+          {web && !available.length && (
             <Notice>
-              Set <code>OPENAI_API_KEY</code> on the server and restart it to enable web search. You can paste
-              an answer from any assistant now.
+              Set <code>OPENAI_API_KEY</code> or <code>PERPLEXITY_API_KEY</code> on the server and restart it
+              to enable web search. You can paste an answer from any assistant now.
             </Notice>
+          )}
+          {web && available.length > 0 && (
+            <label>
+              Search provider
+              <select value={provider} onChange={(e) => choose(e.target.value as Provider)}>
+                {available.map((p) => (
+                  <option value={p} key={p}>
+                    {providerLabel[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           {last && (
             <p className="sl-small">
@@ -224,10 +252,19 @@ function AddAnswer({
               onChange={(e) => setCompetitors(e.target.value)}
             />
           </label>
-          {web && settings.web_search && (
+          <label>
+            Buyer segment <small>optional</small>
+            <input
+              value={segment}
+              onChange={(e) => setSegment(e.target.value)}
+              maxLength={60}
+              placeholder="Cyclists, small teams…"
+            />
+          </label>
+          {web && available.length > 0 && (
             <Notice>
-              Runs a paid OpenAI API web search with the exact question above. The model may make several
-              searches. Results can differ from ChatGPT.
+              Runs a paid {providerLabel[provider]} API request with the exact question above. The model may
+              make several searches. Results can differ from the consumer app.
             </Notice>
           )}
           {error && <Notice error>{error}</Notice>}
@@ -235,7 +272,7 @@ function AddAnswer({
             <button className="sl-btn" type="button" onClick={close}>
               Cancel
             </button>
-            <button type="submit" className="sl-btn primary" disabled={busy || (web && !settings.web_search)}>
+            <button type="submit" className="sl-btn primary" disabled={busy || (web && !available.length)}>
               {busy ? (
                 <LoaderCircle size={16} className="spin" />
               ) : web ? (
@@ -333,6 +370,7 @@ export function AnswerResult({ answer: a }: { answer: Answer }) {
         status={a.cited ? "pass" : "unknown"}
         text={a.cited === null ? "Link unknown" : a.cited ? "Site cited" : "Site not cited"}
       />
+      {!!a.primed_competitors?.length && <StatusPill status="partial" text="Competitor in question" />}
       {a.prompted && <StatusPill status="partial" text="Brand or site in question" />}
     </div>
   );
@@ -340,7 +378,7 @@ export function AnswerResult({ answer: a }: { answer: Answer }) {
 
 export function Answers(props: Props & { previous?: Report }) {
   const { report, settings, update, busy, previous } = props;
-  const [add, setAdd] = useState<Intent | Answer>();
+  const [add, setAdd] = useState<Intent | Answer | Seed>();
   const [remove, setRemove] = useState<Answer>();
   const [failure, setFailure] = useState("");
   const prompts = questions(report);
@@ -376,31 +414,34 @@ export function Answers(props: Props & { previous?: Report }) {
           draft stays in this workspace.
         </Notice>
       )}
+      <Benchmark {...props} test={setAdd} />
       {!report.demo && previous?.answers.length && report.url && report.url === previous.url ? (
         <PreviousAnswers previous={previous} answers={all} repeat={setAdd} />
       ) : null}
-      <div className="sl-grid2">
-        {(["broad", "specific"] as const).map((intent) => (
-          <div className="sl-card sl-stack prompt-card" key={intent}>
-            <div className="sl-between">
-              <span className="kicker">{labels[intent]}</span>
-              {!!prompts[intent] && <CopyButton value={prompts[intent]} />}
+      {!report.benchmark && (
+        <div className="sl-grid2">
+          {(["broad", "specific"] as const).map((intent) => (
+            <div className="sl-card sl-stack prompt-card" key={intent}>
+              <div className="sl-between">
+                <span className="kicker">{labels[intent]}</span>
+                {!!prompts[intent] && <CopyButton value={prompts[intent]} />}
+              </div>
+              <p>
+                {prompts[intent] ||
+                  (intent === "broad"
+                    ? "Ask for options in your category without mentioning your brand."
+                    : "Include a use case, a budget and one important requirement.")}
+              </p>
+              {!report.demo && (
+                <button className="sl-link" onClick={() => setAdd(intent)}>
+                  Test this question <ArrowRight size={15} />
+                </button>
+              )}
             </div>
-            <p>
-              {prompts[intent] ||
-                (intent === "broad"
-                  ? "Ask for options in your category without mentioning your brand."
-                  : "Include a use case, a budget and one important requirement.")}
-            </p>
-            {!report.demo && (
-              <button className="sl-link" onClick={() => setAdd(intent)}>
-                Test this question <ArrowRight size={15} />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-      <Observations answers={all} />
+          ))}
+        </div>
+      )}
+      <Observations report={report} />
       {!!all.length && (
         <section className="sl-stack">
           <div className="sl-between">
@@ -409,11 +450,12 @@ export function Answers(props: Props & { previous?: Report }) {
             </h3>
           </div>
           {all.map((a, i) => (
-            <details className="sl-card answer-card" key={a.id} open={i === 0}>
+            <details className="sl-card answer-card" id={"observation-" + a.id} key={a.id} open={i === 0}>
               <summary>
                 <div className="sl-between">
                   <span className="sl-small">
-                    {labels[a.intent]} · {a.engine}
+                    {labels[a.intent]}
+                    {a.segment && " · " + a.segment} · {a.engine}
                     {!report.demo &&
                       ` · ${a.mode === "web" ? "API web search" : "Pasted"} · ${dateText(a.created_at)}`}
                   </span>

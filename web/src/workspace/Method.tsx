@@ -45,7 +45,8 @@ export function Method({ settings }: { settings: Settings }) {
           The score summarizes on-page observations and the outside source you provide. Every assessed check
           has equal weight. We divide the points earned by the number assessed and express the result as a
           percentage, rounded to the nearest whole number. Fewer than four observations leave the page
-          unscored.
+          unscored. A crawler or indexing restriction, a direct buyer conflict or potential criticism in a
+          supplied source also pauses the score. Inspect the evidence before acting on a flag.
         </p>
         <div className="scoring-pills">
           {(["pass", "partial", "gap", "unknown"] as const).map((status, i) => (
@@ -67,15 +68,36 @@ export function Method({ settings }: { settings: Settings }) {
         <details>
           <summary>What can the reader miss?</summary>
           <p>
-            Shortlist fetches one public URL and robots.txt. A short browser pass allows limited same-origin
-            resources. Consent prompts, personalization, location, delayed JavaScript and third-party scripts
-            can change what visitors see. A browser snapshot cannot confirm indexing or simulate a provider’s
-            entire crawl.
+            The primary audit reads one public page, robots.txt and an optional outside article. A short
+            browser pass allows limited same-origin resources. Consent prompts, personalization, location,
+            delayed JavaScript and third-party scripts can change what visitors see. A browser snapshot cannot
+            confirm indexing or simulate a provider’s entire crawl.
           </p>
           <p>
             Copy checks use English phrases, numbers, links and selected metadata. They can miss synonyms,
             negation, discounts and qualifiers. Verify excerpts, availability and final price yourself. Draft
             checks can’t inspect a live page or a merchant feed.
+          </p>
+        </details>
+        <details>
+          <summary>How can I check crawler rules?</summary>
+          <p>
+            Open the <a href="#robots">robots.txt checker</a> to test an exact URL or preview unpublished
+            rules for a path. OAI-SearchBot and Googlebot affect the page check. PerplexityBot and GPTBot are
+            shown separately. A training restriction alone does not lower readiness.
+          </p>
+        </details>
+        <details>
+          <summary>What do the answer counts mean?</summary>
+          <p>
+            Save buyer questions and change one condition at a time. Discovery excludes questions that name a
+            tracked brand or the site, and those classified as Other. Each model and list of tracked names
+            gets its own results. A brand counts once per answer, even if it appears several times.
+          </p>
+          <p>
+            Share divides that brand’s count by all tracked brand mentions in the group. Site links exclude
+            unknowns. Recommendations use your own reviews. An unreviewed mention could be negative. Check the
+            exact answer and cited passage.
           </p>
         </details>
         <details>
@@ -86,9 +108,12 @@ export function Method({ settings }: { settings: Settings }) {
             audit and its answers from History.
           </p>
           <p>
-            A page audit contacts the sites you enter. A live answer test sends your question to OpenAI.
-            Shopper tests can send copy, instructions, screenshots and site content to model providers and
-            store their own logs. Configure provider keys on the server. Usage may incur charges.
+            A page audit contacts the sites you enter. An optional Research scan reads linked pages and
+            selected competitors or reviews. A live answer test sends each chosen question to OpenAI or
+            Perplexity. An AI review sends your buyer context and selected excerpts, including draft text, to
+            OpenAI. Standalone rules and catalog previews are excluded from saved history. Shopper tests can
+            send copy, instructions, screenshots and site content to model providers and store their own logs.
+            Configure provider keys on the server. Usage may incur charges.
           </p>
         </details>
       </section>

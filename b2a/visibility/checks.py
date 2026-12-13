@@ -6,11 +6,10 @@ import re
 from collections import Counter
 from urllib.parse import urlsplit
 
-from protego import Protego
-
-from . import buyer
+from . import buyer, context
 from .extract import Content, google_directives
-from .network import Page, Render, domain
+from .network import Page, ReadError, Render, domain
+from .robots import SCORED, path_of, policy
 
 # The first three checks are about access. The rest describe evidence.
 LABELS = {
@@ -45,40 +44,37 @@ def check(key, status, summary, evidence=(), action="", how="", *, title=None, r
 def access(url: str, robots: Page | None):
     if not url:
         return check("crawl", "unknown", "A draft has no public robots.txt file.")
-    if (
-        robots is None
-        or robots.status not in (200, 404, 410)
-        or (robots.status == 200 and re.search(r"<(?:html|!doctype|body)\b", robots.text[:600], re.I))
-    ):
-        msg = f"HTTP {robots.status}" if robots else "No response"
+    try:
+        rules = policy(robots)
+    except ReadError as exc:
         return check(
             "crawl",
             "unknown",
             "Couldn’t verify the site’s robots.txt rules.",
-            [msg],
+            [str(exc)],
             "Verify robots.txt",
             "Open /robots.txt and check the public URL for each search crawler. A server error can interrupt crawling.",
         )
-    text = robots.text if robots.status == 200 else ""
-    rules = Protego.parse(text)
-    bots = {name: rules.can_fetch(url, name) for name in ("OAI-SearchBot", "Googlebot", "GPTBot")}
-    blocked = [name for name in ("OAI-SearchBot", "Googlebot") if not bots[name]]
-    details = [
-        f"{name} · {'Allowed' if allowed else 'Disallowed'}"
-        + (" (training only, unscored)" if name == "GPTBot" else "")
-        for name, allowed in bots.items()
-    ]
+    blocked = [name for name in SCORED if not rules.can_fetch(url, name)]
+    details = []
+    for agent, suffix in (
+        ("OAI-SearchBot", ""),
+        ("Googlebot", ""),
+        ("GPTBot", " (training only, unscored)"),
+        ("PerplexityBot", " (additional search check, unscored)"),
+    ):
+        trace = rules.explain(url, agent)
+        hint = f" · line {trace['line']} · {trace['rule']}" if trace["line"] else ""
+        details.append(f"{agent} · {'Allowed' if trace['allowed'] else 'Disallowed'}{suffix}{hint}")
     if robots.status != 200:
         details.append(f"robots.txt returned HTTP {robots.status}. No rules found.")
-    details.append(
-        "Rules for " + (urlsplit(url).path or "/") + ". Actual bot visits and firewall policy are unverified."
-    )
+    details.append("Rules for " + path_of(url) + ". Actual bot visits and firewall policy are unverified.")
     return check(
         "crawl",
         "gap" if blocked else "pass",
         f"{' and '.join(blocked)} disallowed for this URL."
         if blocked
-        else "No robots.txt restriction found for either search crawler.",
+        else "No robots.txt restriction found for OAI-SearchBot or Googlebot.",
         details,
         "Review access for " + " and ".join(blocked) if blocked else "",
         "If the page should be public, adjust the matching path rule in robots.txt and check server logs. Keep private routes and your training preferences intact.",
@@ -229,11 +225,13 @@ def relevance(questions: list, needs: list, comparison: str, detail: str, audien
         needs_check = check(
             "needs",
             "gap" if conflicts or not found else "partial" if unconfirmed else "pass",
-            "The listed price conflicts with the request."
+            "This offer conflicts with " + ", ".join(conflicts) + "."
             if conflicts
             else f"Matched {len(found)} of {len(needs)} terms or budget checks.",
             [f"{n['label']} · {n['evidence']}" for n in needs],
-            "Check the budget against the listed price" if conflicts else "Clarify the buyer’s requirements",
+            "Resolve the mismatch with the buyer’s request"
+            if conflicts
+            else "Clarify the buyer’s requirements",
             "Verify "
             + ", ".join(unconfirmed)
             + ". Give the actual values and limitations. If the item doesn’t fit, explain which option does. Word matches alone cannot establish suitability.",
@@ -267,19 +265,18 @@ def relevance(questions: list, needs: list, comparison: str, detail: str, audien
 
 
 def proof(text: str, marker: str, supporting_links: list[str]):
-    matched = buyer.PROOF.search(text)
-    near = text[max(0, matched.start() - 110) : matched.end() + 140] if matched else ""
-    measurement = buyer.find(buyer.QUANTITY, near)
-    strong = marker and (measurement or supporting_links)
+    claims = context.evidence_sentences(text, buyer.PROOF, buyer.QUANTITY)
+    measured = next((c for c in claims if c["kind"] == "measured"), None)
+    strong = bool(measured)
     return check(
         "proof",
         "pass" if strong else "partial" if marker or supporting_links else "gap",
-        "Found a testing or attribution signal with a number or source."
+        "Found a measurement in the same sentence as a test. Verify the method and result."
         if strong
         else "Some sourcing cues appear, but the supporting detail is unclear."
         if marker or supporting_links
         else "No test method or named source was detected.",
-        [marker, measurement if measurement != marker else "", *supporting_links[:3]],
+        [*(c["quote"] + " · " + c["reason"] for c in claims), *supporting_links[:3]],
         "Back one claim with a verifiable result",
         "Show what you tested, how you tested it, and the actual result. Link the test or quote an attributable source with permission. Check that the evidence supports this particular claim.",
     )
@@ -303,17 +300,25 @@ def external(url: str, brand: str, source: Content | None, source_url: str, note
         return check(
             "external", "unknown", "The supplied page belongs to the same site.", [source_url], action, how
         )
-    match = re.search(r"(?<!\w)" + re.escape(brand) + r"(?!\w)", source.text, re.I)
-    return check(
+    result = context.coverage(brand, source.text)
+    status = {"adverse": "gap", "firsthand": "pass"}.get(result.state, "partial")
+    if result.state == "adverse":
+        action = "Investigate the criticism in the outside source"
+        how = "Check the exact model and date, reproduce the issue and address any real limitation. Retain the criticism in your evaluation."
+    row = check(
         "external",
-        "pass" if match else "partial",
-        "Found the name on another domain. Check independence and context."
-        if match
-        else "No exact name match on the supplied page.",
-        [source_url, buyer.clip(source.text, match) if match else f"Looked for “{brand}”"],
+        status,
+        result.label,
+        [
+            source_url,
+            result.quote or f"Looked for “{brand}”",
+            "Domain and language are signals. Verify the author, independence and relevance.",
+        ],
         action,
         how,
     )
+    row["coverage"] = result.state
+    return row
 
 
 def identity(kind: str, page: Content, draft: bool):
@@ -366,7 +371,11 @@ def identity(kind: str, page: Content, draft: bool):
 def summary(checks):
     counts = Counter(c["status"] for c in checks)
     assessed = len(checks) - counts["unknown"]
-    score = round(100 * (counts["pass"] + 0.5 * counts["partial"]) / assessed) if assessed >= 4 else None
+    score = (
+        round(100 * (counts["pass"] + 0.5 * counts["partial"]) / assessed)
+        if assessed >= 4 and not any(c.get("hold") for c in checks)
+        else None
+    )
     return {
         "score": score,
         "assessed": assessed,

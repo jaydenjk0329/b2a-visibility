@@ -32,11 +32,12 @@ test -e .env || cp .env.example .env
 chmod 600 .env
 ```
 
-After editing the file, run `docker compose up -d --force-recreate` or restart the native API. Set provider spending limits before enabling paid features. A web search can make several queries, and a shopper test can run multiple model families, browsers and analysis steps. The separate evaluation suite and opt-in tracing have their own data handling and costs.
+After editing the file, run `docker compose up -d --force-recreate` or restart the native API. Set provider spending limits before enabling paid features. A web search can make several queries, and a shopper test can run multiple model families, browsers and analysis steps. A saved question set and imported replies have no provider cost. Paid search sends each selected question to OpenAI or Perplexity in sequence. Keep the dialog open during collection. Stopping prevents future requests. The active request can still finish and incur charges. An optional OpenAI review sends excerpts and buyer context, including draft text when selected. The separate evaluation suite and opt-in tracing have their own data handling and costs.
 
 ## Data and backup
 
-- `runs/visibility.sqlite3` stores audit inputs, extracted excerpts, checks, task progress, answers, reviews and saved product rows. Raw fetched HTML is not retained in the audit database. Files are unencrypted by this app.
+- `runs/visibility.sqlite3` stores audit inputs, extracted excerpts, checks, task progress, linked-page research, AI reviews, saved question sets, answers, user reviews and saved product rows. Raw fetched HTML is not retained in the audit database. Files are unencrypted by this app.
+- Standalone robots.txt tests and multi-item catalog previews are processed on this server and left out of the audit database. Download any work you want to keep. A single product row saved in the feed editor is attached to its audit.
 - Removing an audit from History removes that report and its attached data. Other versions, shopper runs, downloaded exports, provider logs and backups are independent. Treat JSON, PDFs, source URLs and screenshots as sensitive.
 - Shopper runs, generated stores, local memory and screenshots use other files under `runs/`. The optional MongoDB integration can also persist simulation data remotely. Keep separate backups if enabled.
 - To take a consistent local backup, finish active tests, stop the app and copy the entire `runs/` directory to private storage. Restore with the application stopped. Keep `.env` separately. Both are excluded from Git and the image build context.
