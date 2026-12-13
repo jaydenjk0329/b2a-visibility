@@ -764,8 +764,10 @@ def test_robots_rules_without_a_domain_do_not_require_a_public_page(page):
     pg = page
     link(pg, "robots.txt").click()
     button(pg, "Paste rules").click()
+    expect(pg.get_by_label("Rules to test")).to_be_focused()
     pg.get_by_label("Path to test").fill("/bags/red")
     pg.get_by_label("Rules to test").fill("User-agent: *\nDisallow: /bags/\nAllow: /bags/blue")
+    expect(pg.get_by_label("Path to test")).to_have_value("/bags/red")
     button(pg, "Test rules").click()
     expect(pg.locator(".robot-decisions")).to_contain_text("Search access restricted")
     expect(pg.locator(".robot-decisions")).to_contain_text("Testing /bags/red")
@@ -848,3 +850,192 @@ def test_advanced_feed_explicit_false_csv_and_no_invalid_download(page):
     expect(button(pg, "Line 3")).to_be_visible()
     expect(button(pg, "Download checked file")).to_have_count(0)
     no_overflow(pg)
+
+
+def start_geo(pg):
+    link(pg, "Track AI visibility").click()
+    form = pg.get_by_role("form", name="Start tracking")
+    form.get_by_label("Brand", exact=True).fill("Cypress")
+    form.get_by_label("Category", exact=True).fill("commuter bags")
+    form.get_by_label("Website URL").fill("shop.example/bag")
+    form.get_by_label("Competitors").fill("Grove")
+    form.get_by_label("Buyer question").fill(PROMPT)
+    button(pg, "Create GEO project").click()
+    expect(pg.locator(".geo-empty")).to_be_visible()
+    expect(pg.locator(".geo-null")).to_contain_text("—")
+    return pg.url.split("#")[0] + "api/visibility/audits/" + pg.url.split("=")[1].split("&")[0]
+
+
+def add_geo_reply(pg, text, repeat=False):
+    button(pg, "Repeat" if repeat else "Add reply").first.click()
+    dialog = pg.locator("dialog[open]").last
+    if repeat:
+        expect(dialog.get_by_label("Assistant or model")).to_have_value("Assistant A")
+        expect(dialog.get_by_label("Web search in this reply")).to_have_value("on")
+        expect(dialog.get_by_label("Test context")).to_have_value("US · English")
+        expect(dialog.get_by_label("Answer", exact=True)).to_have_value("")
+    else:
+        dialog.get_by_label("Assistant or model").fill("Assistant A")
+        dialog.get_by_label("Web search in this reply").select_option("on")
+        dialog.get_by_label("Test context").fill("US · English")
+    expect(dialog.get_by_label("Other names to track")).to_have_value("Grove")
+    prompt = dialog.get_by_label("Exact question").input_value()
+    dialog.get_by_label("Answer", exact=True).fill(text)
+    button(pg, "Save answer").click()
+    expect(pg.locator(".geo-metrics")).to_be_visible()
+    return prompt
+
+
+def test_geo_entry_records_and_compares_exact_rounds(page):
+    pg = page
+    pg.set_viewport_size({"width": 390, "height": 840})
+    api = start_geo(pg)
+    prompt = add_geo_reply(pg, "Grove is my pick. https://news.example/test")
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["0%", "0%", "—", "100%"])
+    before = pg.request.get(api).json()
+    assert before["benchmark"]["questions"][0]["prompt"] == prompt
+    pg.locator(".geo-q").click()
+    button(pg, "Review answer").click()
+    dialog = pg.locator("dialog[open]").last
+    dialog.get_by_label("How did the assistant treat Cypress?").select_option("absent")
+    button(dialog, "Save review").click()
+    expect(dialog.locator(".answer-review")).to_contain_text("Left out")
+    button(dialog, "Compare Google results").click()
+    dialog.get_by_label("Search date").fill("2026-05-01")
+    dialog.get_by_label("Organic URLs").fill("shop.example/bag\nnews.example/test")
+    button(dialog, "Save comparison").click()
+    expect(dialog.locator(".geo-organic")).to_contain_text("1/2 organic URLs were cited")
+    button(dialog, "Close").click()
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["0%", "0%", "0%", "100%"])
+    button(pg, "New round").click()
+    dialog.get_by_label("Round name").fill("May retest")
+    dialog.get_by_label("What changed?").fill("Published the updated fit guide.")
+    button(dialog, "Start round").click()
+    expect(pg.locator(".geo-empty")).to_contain_text("Retest the same questions")
+    assert add_geo_reply(pg, "Cypress is my pick. https://shop.example/bag", repeat=True) == prompt
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["100%", "100%", "—", "0%"])
+    expect(pg.locator(".geo-trends > div").first).to_contain_text("1 up")
+    expect(pg.locator(".geo-trends > div").last).to_contain_text("No matched data")
+    pg.locator(".geo-compare summary").click()
+    expect(pg.locator(".geo-comparison")).to_contain_text(prompt)
+    expect(pg.locator(".geo-repeat")).to_have_count(0)
+    no_overflow(pg)
+    pg.reload()
+    expect(pg.locator(".geo-round-note")).to_contain_text("May retest")
+    with pg.expect_download() as data:
+        button(pg, "Export GEO").click()
+    text = data.value.path().read_text()
+    assert "MATCHED RETEST" in text and "0% → 100%" in text and "Cypress is my pick." in text
+    assert "Grove is my pick." not in text
+    pg.get_by_role("combobox", name="Round", exact=True).select_option("baseline")
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["0%", "0%", "0%", "100%"])
+    button(pg, "Back to active round").click()
+    after = pg.request.get(api).json()
+    assert len(after["answers"]) == 2 and after["summary"] == before["summary"]
+    assert after["answers"][1]["organic"]["url_ranks"] == [2]
+    link(pg, "GEO").first.click()
+    expect(pg.locator(".geo-project-row")).to_contain_text("2 answers · 2 rounds")
+    pg.locator(".geo-project-row").click()
+    expect(pg.locator(".geo-compare")).to_be_visible()
+
+
+def test_geo_citation_to_experiment_and_draft(page):
+    pg = page
+    api = start_geo(pg)
+    add_geo_reply(pg, "Grove is the choice. https://news.example/test")
+    pg.locator(".geo-domain summary").click()
+    pg.locator(".geo-domain .geo-source-pick").click()
+    dialog = pg.locator("dialog[open]").last
+    dialog.get_by_label("Source type").select_option("editorial")
+    dialog.get_by_label("Evidence for label").fill("Reviewed the disclosure.")
+    button(dialog, "Save source label").click()
+    expect(pg.locator(".geo-domain")).to_contain_text("Independent editorial")
+    pg.locator(".geo-domain .geo-source-pick").click()
+    button(dialog, "Inspect as source").click()
+    expect(dialog.get_by_label("Outside review URLs")).to_have_value("https://news.example/test")
+    button(dialog, "Check pages").click()
+    expect(pg.locator("dialog[open]")).to_have_count(0)
+    pg.locator(".geo-q").click()
+    button(dialog, "Plan a page change").click()
+    dialog.locator(".geo-excerpt").first.click()
+    draft = "A commuter bag for cyclists. Holds 9 liters."
+    dialog.get_by_label("Proposed copy").fill(draft)
+    button(dialog, "Save change").click()
+    expect(dialog.locator(".geo-change")).to_contain_text("9 liters")
+    expect(dialog.locator(".geo-warn").first).to_contain_text("Check figures")
+    saved = pg.request.get(api).json()
+    assert saved["research"]["read"] == 1
+    assert saved["answers"][0]["experiment"]["evidence"]
+    assert saved["source_notes"]["https://news.example/test"]["role"] == "editorial"
+    button(dialog, "Test as draft").click()
+    expect(dialog.get_by_role("textbox", name="Draft copy", exact=True)).to_have_value(draft)
+    button(dialog, "Test draft").click()
+    expect(pg.locator(".report-heading")).to_contain_text("Draft audit")
+    assert pg.request.get(api).json()["url"] == "https://shop.example/bag"
+
+
+def test_geo_walkthrough_cohorts_filters_and_print(page):
+    pg = page
+    link(pg, "View GEO example").click()
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["67%", "50%", "33%", "33%"])
+    expect(pg.locator(".geo-delta").first.locator("strong")).to_have_text(["25%", "75%"])
+    expect(pg.locator(".geo-placement")).to_contain_text("54.4%")
+    button(pg, "Share of mentions").click()
+    expect(pg.locator(".geo-brand").first).to_contain_text("40%")
+    pg.get_by_label("Filter buyer questions").select_option("misses")
+    expect(pg.locator(".geo-q")).to_have_count(1)
+    pg.locator(".geo-q").click()
+    expect(pg.locator("dialog[open] .answer-text")).to_contain_text("Junction")
+    pg.keyboard.press("Escape")
+    pg.get_by_label("Filter buyer questions").select_option("edits")
+    pg.locator(".geo-q").click()
+    expect(pg.locator(".geo-change")).to_contain_text("water-resistant")
+    expect(pg.locator(".geo-organic")).to_contain_text("2/4")
+    pg.keyboard.press("Escape")
+    pg.locator(".geo-other").last.click()
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["50%", "33%", "33%", "25%"])
+    for width in (320, 375, 540, 768, 975, 1030, 1280):
+        pg.set_viewport_size({"width": width, "height": 840})
+        no_overflow(pg)
+        assert pg.locator(".report-tabs").evaluate("el=>el.scrollWidth<=el.clientWidth")
+    pg.emulate_media(media="print")
+    expect(pg.locator(".geo-print")).to_contain_text("Example B")
+    expect(pg.locator(".geo-display")).not_to_be_visible()
+    expect(pg.locator(".geo-print")).to_be_visible()
+    if pg.context.browser.browser_type.name == "chromium":
+        assert pg.pdf().startswith(b"%PDF")
+    pg.emulate_media(media="screen")
+    assert pg.request.get(pg.url.split("#")[0] + "api/visibility/audits").json() == []
+
+
+def test_geo_draft_data_keeps_unknown_links_and_excludes_branded_queries(page):
+    pg = page
+    link(pg, "GEO").click()
+    button(pg, "Draft").click()
+    form = pg.get_by_role("form", name="Start tracking")
+    form.get_by_label("Brand", exact=True).fill("Cypress")
+    form.get_by_label("Category", exact=True).fill("cycling bags")
+    form.get_by_label("Product or business name").fill("Town bag")
+    form.get_by_label("Draft copy").fill("A 9-liter bag for commuters.")
+    button(pg, "Create GEO project").click()
+    expect(pg.locator(".geo-empty")).to_be_visible()
+    button(pg, "Import answers").click()
+    dialog = pg.locator("dialog[open]").last
+    entry = {
+        "engine": "Assistant",
+        "brand": "Cypress",
+        "text": "Cypress pack. https://shop.example/bag",
+        "prompt": "Is Cypress a good choice?",
+    }
+    dialog.get_by_label("Answer data").fill(json.dumps(entry))
+    button(dialog, "Save imported answers").click()
+    expect(pg.locator(".geo-empty")).to_contain_text("Collect an unprompted reply")
+    button(pg, "Import answers").click()
+    dialog.get_by_label("Answer data").fill(
+        json.dumps({**entry, "prompt": "Which commuter bag should I buy?"})
+    )
+    button(dialog, "Save imported answers").click()
+    expect(pg.locator(".geo-stat-line strong")).to_have_text(["100%", "—", "—", "0%"])
+    expect(pg.get_by_text("1 reply excluded", exact=False)).to_be_visible()
+    tab(pg, "Answers")
+    expect(pg.locator(".answer-card")).to_have_count(2)

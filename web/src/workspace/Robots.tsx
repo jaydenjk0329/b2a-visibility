@@ -178,7 +178,6 @@ export default function Robots({ initialURL = "" }: { initialURL?: string }) {
   const [error, setError] = useState("");
   const [result, setResult] = useState<Result>();
   const [baseline, setBaseline] = useState<Result>();
-  const editor = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   async function fromFile(file?: File) {
     if (!file) return;
@@ -204,7 +203,6 @@ export default function Robots({ initialURL = "" }: { initialURL?: string }) {
     reset();
     setLive(false);
     setRules(text);
-    requestAnimationFrame(() => editor.current?.focus());
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -326,7 +324,7 @@ export default function Robots({ initialURL = "" }: { initialURL?: string }) {
                   <textarea
                     id="rules-editor"
                     className="code-area"
-                    ref={editor}
+                    autoFocus
                     spellCheck={false}
                     autoCapitalize="none"
                     rows={8}

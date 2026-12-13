@@ -58,6 +58,8 @@ class SearchQuestion(Question):
 
 class ImportAnswer(Question):
     engine: str = Field(min_length=1, max_length=70)
+    search_setting: Literal["on", "off", "unknown"] = "unknown"
+    context: str = Field("", max_length=90)
     text: str = Field(min_length=1, max_length=18_000)
     sources: list[str] = Field(default_factory=list, max_length=40)
 
@@ -96,7 +98,7 @@ _WORD = re.compile(r"\w+(?:[’'’-]\w+)*")
 def _prose_and_exposure(pieces: list, refs: list) -> tuple[str, dict | None]:
     """Estimate official-site coverage from inline anchors, backed by inspectable sentences.
 
-    Adapted from the word and position measures in GEO `2.2.1. A separately
+    Adapted from the word and position measures in GEO Section 2.2.1. A separately
     pasted URL list says nothing about which sentence a source supports.
     """
     text = "".join(p["text"] for p in pieces)
@@ -223,6 +225,8 @@ def observe(
         "created_at": datetime.now(UTC).isoformat(),
         "engine": engine,
         "mode": "web" if live else "import",
+        "search_setting": "on" if live else getattr(question, "search_setting", "unknown"),
+        "context": getattr(question, "context", ""),
         "prompt": question.prompt,
         "brand": question.brand,
         "segment": question.segment,

@@ -1,0 +1,56 @@
+# Measuring and improving AI answers
+
+Open [GEO projects](http://127.0.0.1:4620/#geo) to create a project or pick any saved audit. The [walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo) contains fictional replies from two illustrative models, two rounds and one proposed edit. Those records are read-only and never enter your history.
+
+## Collect a baseline
+
+1. Choose the page you want an assistant to cite, your exact brand, a generic category and up to five competitors. A draft works for brand research. It has no official domain, so it can’t measure site citations.
+2. Edit the generated question set. Include a broad category question, an actual buyer request and a comparison. Put market, language, budget and buyer constraints in the question where appropriate. Segment labels are for analysis only.
+3. Copy a question into a fresh assistant conversation. Record the exact model, search setting and relevant test context. Paste the answer, including inline links and any citations that didn’t copy. Remove personal information. Keep the same labels for future repeats.
+4. Review the original reply. A brand name can appear in a warning, a comparison or a recommendation. Assign the verdict yourself. Review omissions as well as positive replies to avoid selecting only favorable cases.
+
+You can also run explicitly approved paid searches with configured providers. An API search and a consumer assistant session are different collection methods. Creating a question set, importing answers and reviewing them never starts a paid request.
+
+### Import an existing sample
+
+Download the template under **Import answers**. Enter one JSON object per line or a JSON array of up to 40 replies. A file may contain up to 2 MB. Review the data before importing. Each submission creates new observations, even for identical text.
+
+```json
+{"intent":"specific","prompt":"Which commuter bags fit a 16-inch laptop under $120?","brand":"Fieldwork","competitors":["Bridge","Junction"],"segment":"Laptop fit","engine":"Example A","search_setting":"on","context":"US · English","text":"The Fieldwork Drift has a padded sleeve. https://fieldwork.example/products/drift-22","sources":["https://carryguide.example/drift"]}
+```
+
+Use `"on"`, `"off"` or `"unknown"` for `search_setting`. Older imports have an unknown setting and empty context. The recording timestamp reflects when Shortlist received the answer. Include the original collection window in your notes when working with historical data. A missing source list in a pasted reply cannot establish the absence of a citation.
+
+## Read the result
+
+Each group has one model, collection method, provider, search setting, context and set of tracked names. The discovery measures exclude prompts containing the tracked brand, its known site or a tracked rival. Questions of type `other` remain available for separate research.
+
+| Measure | Numerator | Denominator |
+| --- | --- | --- |
+| Brand mentions | Replies that name the brand in prose | Eligible replies |
+| Site citations | Replies with at least one official link | Replies with known citation status |
+| Recommended | Replies a reviewer marked recommended | Reviewed replies, including unclear verdicts |
+| Competitor only | Replies that mention a tracked competitor and omit the brand | Eligible replies |
+| Share of mentions | Replies that name this brand | All brand and reply pairs with a mention across tracked names |
+
+Any one brand counts at most once per reply. A neutral mention and a negative mention both count. Market share, rankings, conversions and consumer sentiment require different evidence.
+
+For an inline link, Shortlist divides words in its sentence among distinct linked URLs. The position adjustment multiplies each contribution by `exp(−i / N)` where `i` starts at zero and `N` is the number of sentences. The dashboard reports the arithmetic mean for replies with a positionable official link. A separate source list supplies no position. These estimates adapt the [original GEO study](https://arxiv.org/html/2311.09735v3#S2.SS2.SSS1). They cannot verify which source supports a claim or how a system retrieved it.
+
+## Investigate one miss
+
+- Open a buyer question and read the full reply. Check the cited URLs, named competitors and any search queries actually reported by the provider. Look for mismatches between a brand mention and the buyer’s real constraints.
+- Expand a domain and inspect the particular link. Classify ownership and commercial relationships manually. A different domain may belong to a rival, a retailer or an affiliate. A label applies to that URL across this project.
+- Use **Inspect as source** or **Inspect as competitor** to read the selected public pages. Review the selection first. A new research scan replaces earlier scan results and clears its optional model review.
+- To compare search with generation, paste up to ten ordered organic Google URLs from the same question and record market, language and date. Shortlist compares exact normalized URLs, ranks and unique domains. No query goes to Google. Different parameters can hide a URL match. Shared results cannot establish the assistant’s retrieval path.
+- Choose **Plan a page change**. Select the exact supporting passages and write one proposed edit. Retain units, qualifications and a source. Numeric and quotation checks detect some discrepancies. Human review is still necessary. The editor stores a snapshot of the selected passages with this reply. Deleting the answer also deletes its proposed change and organic comparison.
+
+## Retest after a change
+
+**Test as draft** creates a separate page audit. Supply enough context to make that comparison useful. Neither a draft nor a higher readiness score changes what a public engine can access.
+
+After publishing through your own process, rerun the original URL to check the public version. Start a **New round** to repeat the same questions on an existing project, or open GEO on the refreshed audit to repeat from the previous audit of the same URL. Record the change and date. Select the correct baseline, keep collection conditions fixed and review both favorable and unfavorable replies.
+
+The headline rates give every reply equal weight. A matched comparison first calculates a rate within each exact question, intent and segment. It then gives those questions equal weight, using only pairs with eligible data for the measure in both rounds. If one question is repeated more often than another, the two summaries can differ. Inspect raw counts, changes in cited domains and market context. A change in a small sample cannot establish cause.
+
+**Export GEO** saves the selected group with evidence and matched counts as plain text. **Print / PDF** uses the selected view. **Answers CSV** includes raw observations across rounds. **JSON** includes the whole report. Exports can contain private data. Keep the workspace and files private.

@@ -39,6 +39,32 @@ export function Method({ settings }: { settings: Settings }) {
           </p>
         </div>
       </div>
+      <section className="sl-card sl-stack">
+        <h2>Start a GEO test</h2>
+        <p>
+          Generative engine optimization (GEO) starts with a real buyer question. Choose the brand, category
+          and competing names you want to measure. Ask the same question in fresh chats, record the search
+          setting and include all the cited links.
+        </p>
+        <p>
+          Open a missed question and check which sites appeared. Inspect a source before calling it
+          independent. Select passages to support one change, check the draft and record what you actually
+          published in a new round.
+        </p>
+        <p>
+          The headline rates count each reply. A matched retest gives each exact question equal weight and
+          uses only questions with observations on both sides. Keep the model, method, segment, context and
+          tracked names fixed. More mentions can still mean more criticism.
+        </p>
+        <div className="sl-actions">
+          <a href="#geo" className="sl-btn primary">
+            Track a brand
+          </a>
+          <a className="sl-link" href={reportLink("geo-example", "geo")}>
+            Explore a fictional GEO report
+          </a>
+        </div>
+      </section>
       <section className="sl-card sl-stack scoring-guide">
         <h2>Reading a readiness score</h2>
         <p>
@@ -107,9 +133,9 @@ export function Method({ settings }: { settings: Settings }) {
         <details>
           <summary>What gets stored or shared?</summary>
           <p>
-            This single-user workspace saves reports, draft copy, URLs and answers on the server. Only audit
-            public pages. Keep private URLs, secrets and customer data out of the inputs. You can remove an
-            audit and its answers from History.
+            This single-user workspace saves reports, draft copy, URLs, answers, labels, edits and manually
+            recorded Google results on the server. Only audit public pages. Keep private URLs, secrets and
+            customer data out of the inputs. You can remove an audit and its answers from History.
           </p>
           <p>
             A page audit contacts the sites you enter. An optional Research scan reads linked pages and

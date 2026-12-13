@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  ChartNoAxesCombined,
   ChevronDown,
   CircleHelp,
   Download,
@@ -14,6 +15,7 @@ import {
   RotateCcw,
   UsersRound,
 } from "lucide-react";
+import { Geo } from "./GeoReport";
 import { Research } from "./Research";
 import { AuditForm } from "../Start";
 import { Answers, AnswerResult, AnswerEvidence } from "./Answers";
@@ -366,6 +368,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
   const count = tasks.filter((c) => !report.completed.includes(c.id)).length;
   const tabs = [
     { id: "", name: "Overview" },
+    { id: "geo", name: "GEO" },
     { id: "plan", name: "Action plan", short: "Fixes", badge: count },
     { id: "fit", name: "Buyer fit" },
     { id: "research", name: "Research" },
@@ -406,11 +409,11 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
   const edit = () => setRerun("edit");
   const common = { report, settings, busy, update, edit };
   return (
-    <div className="sl-width sl-page report-page">
+    <div className={"sl-width sl-page report-page" + (active === "geo" ? " geo-active" : "")}>
       <div className="sl-between report-actions no-print">
-        <a href={report.demo ? "#new" : "#history"} className="sl-link muted">
+        <a href={active === "geo" ? "#geo" : report.demo ? "#new" : "#history"} className="sl-link muted">
           <ArrowLeft size={16} />
-          {report.demo ? "New audit" : "Audit history"}
+          {active === "geo" ? "GEO projects" : report.demo ? "New audit" : "Audit history"}
         </a>
         <div className="sl-actions">
           <button className="sl-btn" onClick={() => window.print()}>
@@ -430,7 +433,11 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             <Download size={16} />
             JSON
           </button>
-          {report.demo ? (
+          {id === "geo-example" ? (
+            <a className="sl-btn primary" href="#geo">
+              Track your brand <ArrowRight size={16} />
+            </a>
+          ) : report.demo ? (
             <a className="sl-btn primary" href={reportLink(id === "example" ? "example-revised" : "example")}>
               {id === "example" ? "See revised page" : "Original report"}
               <ArrowRight size={16} />
@@ -507,9 +514,9 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             </select>
           </label>
         )}
-        <Changes report={report} prior={compareLive ? live : prior} />
+        {active !== "geo" && <Changes report={report} prior={compareLive ? live : prior} />}
         <div className="report-layout">
-          <Sidebar report={report} />
+          {active !== "geo" && <Sidebar report={report} />}
           <section className="sl-stack audit-report">
             <nav className="report-tabs" aria-label="Report sections" ref={tabsRef}>
               {tabs.map((t) => (
@@ -527,7 +534,29 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
               ))}
             </nav>
             {failure && <Notice error>{failure}</Notice>}
-            {active === "" && <Findings {...common} />}
+            {active === "geo" && <Geo {...common} previous={compareLive ? live.data : prior.data} />}
+            {active === "" && (
+              <>
+                <a href={reportLink(id, "geo")} className="geo-callout">
+                  <ChartNoAxesCombined size={22} />
+                  <div>
+                    <h3>Generative engine optimization</h3>
+                    <p>
+                      {report.answers.length
+                        ? "See brand mentions, competitor gaps and site citations across " +
+                          report.answers.length +
+                          " saved " +
+                          (report.answers.length === 1 ? "answer." : "answers.")
+                        : "Check who AI assistants recommend for your buyer questions."}
+                    </p>
+                  </div>
+                  <span className="sl-link">
+                    Open GEO <ArrowRight size={15} />
+                  </span>
+                </a>
+                <Findings {...common} />
+              </>
+            )}
             {active === "plan" && (
               <>
                 <Plan {...common} />
@@ -571,7 +600,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
           </section>
         </div>
       </div>
-      <Printable report={report} settings={settings} />
+      {active !== "geo" && <Printable report={report} settings={settings} />}
       {rerun && (
         <Modal
           title={

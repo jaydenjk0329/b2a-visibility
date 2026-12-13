@@ -41,12 +41,21 @@ function Reference({ url, title, demo }: { url: string; title?: string; demo?: b
   );
 }
 
-function Setup({ report, previous, update, busy, close }: Props & { close?: () => void }) {
+export function Setup({
+  report,
+  previous,
+  update,
+  busy,
+  close,
+  seed,
+}: Props & { close?: () => void; seed?: { url: string; role: "competitor" | "source" } }) {
   const last = report.research?.settings ?? previous?.research?.settings;
-  const [count, setCount] = useState(report.url ? (last?.site_pages ?? 5) : 0);
-  const [peers, setPeers] = useState((last?.competitors || []).join("\n"));
+  const [count, setCount] = useState(report.url ? (last?.site_pages ?? (seed ? 0 : 5)) : 0);
+  const initial = (role: "competitor" | "source", list: string[]) =>
+    [...(seed?.role === role ? [seed.url] : []), ...list.filter((url) => url !== seed?.url)].join("\n");
+  const [peers, setPeers] = useState(initial("competitor", last?.competitors || []));
   const [sources, setSources] = useState(
-    (last?.sources || [report.brief.source_url].filter(Boolean)).join("\n")
+    initial("source", last?.sources || [report.brief.source_url].filter(Boolean))
   );
   const [error, setError] = useState("");
   const entered = [...lines(peers), ...lines(sources)];
@@ -83,6 +92,12 @@ function Setup({ report, previous, update, busy, close }: Props & { close?: () =
             without a model key.
           </p>
         </div>
+        {seed && (
+          <p className="sl-small">
+            Review the selected URLs before reading. This replaces the last research scan and clears its AI
+            review. Saved copy experiments retain their excerpts.
+          </p>
+        )}
         {report.url && (
           <div className="sl-tip sl-stack">
             <label>

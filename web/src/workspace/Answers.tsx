@@ -12,6 +12,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { latestRound, roundName, searchLabel, type SearchSetting } from "./geo";
 import { Benchmark, type Seed } from "./Benchmark";
 import { providerLabel, type Provider } from "./intelligence";
 import { Grade, Observations, PreviousAnswers, ReviewButton } from "./Observations";
@@ -75,6 +76,10 @@ export function AddAnswer({
     )
   );
   const [engine, setEngine] = useState(last?.mode === "import" ? last.engine : "");
+  const [searchSetting, setSearchSetting] = useState<SearchSetting>(
+    last?.mode === "import" ? (last.search_setting ?? "unknown") : "unknown"
+  );
+  const [context, setContext] = useState(last?.context ?? "");
   const [text, setText] = useState("");
   const [refs, setRefs] = useState("");
   const [error, setError] = useState("");
@@ -98,7 +103,8 @@ export function AddAnswer({
     setError("");
     try {
       if (web) await update("search", { ...body, provider });
-      else await update("answers", { ...body, engine, text, sources });
+      else
+        await update("answers", { ...body, engine, text, sources, search_setting: searchSetting, context });
       close();
     } catch (e) {
       setError(message(e));
@@ -109,6 +115,7 @@ export function AddAnswer({
     <Modal title="Add an answer" close={close} busy={busy} wide>
       <form className="sl-stack" onSubmit={submit}>
         <fieldset className="sl-stack" disabled={busy}>
+          {report.rounds.length > 1 && <p className="sl-small">Saving to {latestRound(report).name}</p>}
           <div className="sl-switch" role="group" aria-label="Answer source">
             <button
               type="button"
@@ -227,6 +234,32 @@ export function AddAnswer({
                   placeholder="Paste the full answer, including any links. Remove private details."
                 />
               </label>
+              <div className="sl-grid2">
+                <label>
+                  Web search in this reply
+                  <select
+                    value={searchSetting}
+                    onChange={(e) => setSearchSetting(e.target.value as SearchSetting)}
+                  >
+                    <option value="unknown">Unknown</option>
+                    <option value="on">On</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <label>
+                  Test context <small>optional</small>
+                  <input
+                    value={context}
+                    onChange={(e) => setContext(e.target.value)}
+                    maxLength={90}
+                    placeholder="US · English · signed out"
+                  />
+                </label>
+              </div>
+              <p className="sl-small">
+                Use the same model name, search setting and context on every repeat. Different settings create
+                separate groups.
+              </p>
               <label>
                 Additional source URLs <small>optional</small>
                 <textarea
@@ -481,6 +514,9 @@ export function Answers(props: Props & { previous?: Report }) {
                   <span className="sl-small">
                     {labels[a.intent]}
                     {a.segment && " · " + a.segment} · {a.engine}
+                    {report.rounds.length > 1 && " · " + roundName(report, a.round_id)}
+                    {a.mode === "import" && " · " + searchLabel(a.search_setting)}
+                    {a.context && " · " + a.context}
                     {!report.demo &&
                       ` · ${a.mode === "web" ? "API web search" : "Pasted"} · ${dateText(a.created_at)}`}
                   </span>

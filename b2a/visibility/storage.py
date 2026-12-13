@@ -35,6 +35,9 @@ def _row(report):
     return {k: report[k] for k in ("id", "created_at", "title", "domain", "url", "kind", "summary")} | {
         "prompt": report["brief"]["prompt"],
         "answers": len(report["answers"]),
+        "brand": report.get("benchmark", {}).get("brand") or report.get("brand", ""),
+        "tracked": len(report.get("benchmark", {}).get("questions", [])),
+        "rounds": len(report.get("geo_rounds", [])) + 1,
         "completed": len(report["completed"]),
     }
 

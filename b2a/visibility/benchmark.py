@@ -7,7 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import geo
 from .answers import ImportAnswer, Name, Question, in_prompt, mentioned
+from .audit import Brief
 from .extract import clean
 
 
@@ -29,6 +31,19 @@ class Plan(BaseModel):
         Question(brand=self.brand, competitors=self.competitors, prompt=self.questions[0].prompt)
         if len({q.prompt.casefold() for q in self.questions}) != len(self.questions):
             raise ValueError("Remove duplicate questions. Use repeats to collect additional observations.")
+        return self
+
+
+class Project(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    brief: Brief
+    competitors: list[Name] = Field(default_factory=list, max_length=5)
+
+    @model_validator(mode="after")
+    def check(self):
+        if not self.brief.category or not self.brief.brand or self.brief.previous_id:
+            raise ValueError("Start with a brand and a category.")
+        Question(brand=self.brief.brand, competitors=self.competitors, prompt="Which options fit?")
         return self
 
 
@@ -119,9 +134,19 @@ def suggestions(report: dict) -> list[dict]:
 def _overlap(groups: dict) -> list[dict]:
     """Descriptive URL/domain Jaccard on matched observations with known source lists."""
     pairs = defaultdict(dict)
-    for (provider, engine, mode, brand, peers), rows in groups.items():
+    for (collection, provider, engine, mode, brand, peers, setting, context), rows in groups.items():
         for row in rows:
-            key = (row["prompt"], row["intent"], row.get("segment", ""), brand, peers, mode)
+            key = (
+                collection,
+                row["prompt"],
+                row["intent"],
+                row.get("segment", ""),
+                brand,
+                peers,
+                mode,
+                setting,
+                context,
+            )
             channel = (provider, engine)
             # History is newest first. An unanswered citation question in a
             # newer row must not silently fall back to a better older sample.
@@ -167,15 +192,18 @@ def metrics(answers: list[dict]) -> dict:
             excluded += 1
             continue
         key = (
+            a.get("round_id", geo.FIRST),
             a.get("provider", "openai" if a["mode"] == "web" else "import"),
             a["engine"],
             a["mode"],
             a["brand"].casefold(),
             tuple(sorted(n.casefold() for n in a["competitors"])),
+            a.get("search_setting", "on" if a["mode"] == "web" else "unknown"),
+            a.get("context", ""),
         )
         groups[key].append(a)
     summaries = []
-    for (provider, engine, mode, _, _), group in groups.items():
+    for (collection, provider, engine, mode, brand, peers, setting, context), group in groups.items():
         name = group[0]["brand"]
         names = [name, *group[0]["competitors"]]
         hits = Counter()
@@ -207,23 +235,14 @@ def metrics(answers: list[dict]) -> dict:
         ]
         breakdown = []
         for (segment, intent), samples in segments.items():
-            graded = [s for s in samples if s.get("review", {}).get("verdict", "unreviewed") != "unreviewed"]
-            links = [s for s in samples if s["cited"] is not None]
-            breakdown.append(
-                {
-                    "segment": segment,
-                    "intent": intent,
-                    "samples": len(samples),
-                    "mentions": sum(s["mentioned"] for s in samples),
-                    "competing": sum(any(s["competitors"].values()) and not s["mentioned"] for s in samples),
-                    "cited": sum(s["cited"] for s in links),
-                    "known": len(links),
-                    "graded": len(graded),
-                    "recommended": sum(s["review"]["verdict"] == "recommended" for s in graded),
-                }
-            )
+            breakdown.append({"segment": segment, "intent": intent, **geo.counts(samples)})
         summaries.append(
             {
+                "key": geo.key((provider, engine, mode, brand, peers, setting, context)),
+                "round_id": collection,
+                "search_setting": setting,
+                "context": context,
+                **geo.breakdown(group),
                 "brand": name,
                 "provider": provider,
                 "mode": mode,

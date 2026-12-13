@@ -1,0 +1,315 @@
+/* Direct entry, project setup, and GEO views. */
+.geo-home-actions { margin-top: 24px; gap: 20px; }
+.geo-home-actions .sl-btn { min-height: 48px; padding-inline: 20px; font-size: 15px; }
+.geo-divider { max-width: 570px; font-size: 13px; font-weight: 530; color: var(--sl-copy); display: flex; align-items: center; gap: 14px; margin: 27px 0 12px; }
+.geo-divider::after { content:""; height:1px; flex:1; background:var(--sl-line); }
+.hero-copy .geo-divider + .audit-form { margin-top:0; }
+.workspace .geo-home { gap:50px; padding-top:65px; }
+.geo-onboard { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(45px,6vw,97px); align-items:start; }
+.geo-opening { padding-top:22px; }
+:root .workspace .geo-opening h1 { margin:18px 0; font-size:clamp(44px,4.6vw,65px); line-height:1.02; letter-spacing:-.058em; max-width:495px; }
+.geo-opening h1 em { color:var(--sl-green); font-style:normal; display:block; }
+.workspace .geo-opening .sl-sub { font-size:18px; max-width:490px; }
+.workspace .geo-opening > .sl-small { max-width:455px; font-size:14px; }
+.geo-example { padding:25px 28px; display:block; border-radius:19px; max-width:463px; margin:29px 0 19px; color:white; background:radial-gradient(ellipse at top right,#155c49,#0b3b31 59%,#092f27); }
+.geo-example:hover { box-shadow:0 8px 22px #0b3b311c; }
+.geo-example .kicker { color:#b9edd4; }
+:root .workspace .geo-example h2 { color:white; font-size:24px; margin:16px 0; }
+.geo-example h2 span { color:#b8e6d2; font-size:16px; font-weight:480; letter-spacing:-.01em; }
+.geo-example-chart { display:grid; gap:11px; margin-bottom:20px; }
+.geo-example-chart > div { display:grid; grid-template-columns:110px 1fr 26px; gap:15px; font-size:14px; align-items:center; }
+.geo-blocks { display:flex; gap:4px; }
+.geo-blocks i { height:15px; border-radius:3px; background:#ffffff25; flex:1; }
+.geo-blocks i.filled { background:#77e6ab; }
+.geo-example > .sl-between:last-child { border-top:1px solid #ffffff2c; padding-top:17px; color:#deffea; font-size:14px; font-weight:580; }
+.geo-example:hover > .sl-between:last-child { text-decoration:underline; text-underline-offset:4px; }
+.workspace .geo-setup { padding:30px; }
+.geo-setup fieldset { gap:17px; }
+.geo-setup .sl-switch { margin-bottom:-6px; }
+.geo-project-row { display:grid; grid-template-columns:1fr auto 17px; gap:18px; align-items:center; padding:19px 23px; }
+.geo-project-row + .geo-project-row { border-top:1px solid var(--sl-line); }
+.geo-project-row:hover { background-color:var(--sl-shade); }
+.geo-project-row > span { color:var(--sl-green); font-weight:520; font-size:14px; }
+.geo-project-list .sl-card > p { padding:24px; }
+.geo-callout { background:#e9f5ed; display:grid; grid-template-columns:23px 1fr auto; gap:15px; padding:19px 21px; border:1px solid #cbe4d7; color:var(--sl-green); align-items:center; border-radius:14px; }
+.geo-callout:hover { background:#e1f2e8; border-color:#9bc5b1; }
+.geo-callout p { margin-top:4px; font-size:14px; }
+.report-tabs a[href$="tab=geo"] { color:var(--sl-green); font-weight:610; }
+.geo-active .report-layout { display:block; }
+.geo-active .report-heading { margin-bottom:20px; }
+.geo-active .report-tabs { gap:clamp(12px,3vw,39px); }
+.geo-display { gap:19px; }
+.geo-toolbar { scroll-margin-top:12px; padding-block:4px; }
+:root .workspace .geo-toolbar h2 { font-size:29px; }
+.geo-toolbar .sl-small { margin-top:4px; font-size:14px; }
+.geo-controls { display:flex; flex-wrap:wrap; gap:16px; align-items:end; max-width:100%; }
+.geo-controls label { min-width:0; flex:1 1 180px; max-width:100%; }
+.geo-controls label:has(select[aria-label]) { flex-grow:2; }
+.geo-controls label:nth-child(2) { flex-grow:2.5; }
+.geo-controls select { text-overflow:ellipsis; font-size:14px; min-height:42px; }
+.geo-round-note { border-left:2px solid #abcdb8; padding-left:10px; }
+.geo-board { overflow:hidden; }
+.geo-board > .sl-between { background:#0c4135; padding:16px 24px; }
+.geo-board > .sl-between h3 { font-size:18px; color:#fff; }
+.geo-board > .sl-between h3 span { color:#bee5d2; font-weight:485; }
+.workspace .geo-board > .sl-between > .sl-small { color:#d1f3e1; }
+.geo-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.geo-stat { padding:22px 24px; --bar:#087854; }
+.geo-stat + .geo-stat { border-left:1px solid var(--sl-line); }
+.geo-stat .sl-inline { font-size:14px; font-weight:590; }
+.geo-stat svg { color:var(--bar); }
+.geo-stat-line { margin:10px 0 12px; display:flex; gap:4px 12px; align-items:baseline; flex-wrap:wrap; color:var(--sl-muted); font-size:13px; }
+.geo-stat-line strong { font-size:clamp(30px,2.9vw,40px); letter-spacing:-.055em; line-height:1.11; }
+.geo-track { height:6px; border-radius:8px; background:#e8eeeb; overflow:hidden; }
+.geo-track i { height:100%; border-radius:8px; background:var(--bar,#147857); display:block; }
+.geo-stat.stat-1 { --bar:#1d7087; }
+.geo-stat.stat-2 { --bar:#4a6b35; }
+.geo-stat.stat-3 { --bar:#ad6018; }
+.geo-stat .sl-small { margin-top:10px; }
+.geo-context { margin-top:-5px; }
+.geo-work { display:grid; grid-template-columns:minmax(0,1.64fr) minmax(0,1fr); gap:22px; align-items:start; }
+.geo-display .geo-card-title { color:var(--sl-green); }
+.geo-display .geo-card-title h3 { font-size:19px; }
+.geo-display .sl-card.sl-stack { gap:15px; padding:23px; }
+.geo-questions > .sl-small { margin-top:-5px; }
+.geo-filter { display:grid; grid-template-columns:minmax(0,1fr) minmax(125px,.65fr); gap:10px; }
+.geo-filter .search-field { width:100%; min-width:0; }
+.geo-filter select { margin-top:0; font-size:14px; min-height:40px; }
+.geo-no-match { padding-block:14px; }
+.geo-q,.geo-other,.geo-comparison,.geo-repeat { width:100%; display:flex; align-items:center; text-align:left; gap:13px; padding:18px 0; border-top:1px solid var(--sl-line); }
+.geo-q > svg,.geo-other > svg,.geo-comparison svg,.geo-source-pick svg { color:var(--sl-green); }
+.geo-q-body { display:grid; min-width:0; flex:1; gap:8px; }
+.geo-q-body strong { font-size:16px; line-height:1.42; letter-spacing:-.016em; font-weight:570; }
+.geo-q:hover strong,.geo-other:hover strong,.geo-comparison:hover strong { color:var(--sl-green); text-decoration:underline; text-underline-offset:3px; }
+.geo-tag { color:#425b52; line-height:1.35; display:inline-block; font-size:12px; font-weight:560; border-radius:6px; background:#edf2ef; padding:4px 8px; }
+.geo-tag[data-tone="alert"] { color:#8b450b; background:#fff0dd; }
+.geo-tag[data-tone="good"] { color:#006046; background:#e5f6eb; }
+.geo-q-stats { display:flex; gap:5px 16px; color:var(--sl-copy); flex-wrap:wrap; font-size:13px; }
+.geo-q-stats b { color:var(--sl-ink); margin-left:2px; font-weight:620; }
+.geo-repeat { justify-content:space-between; }
+.geo-repeat .sl-link { flex-shrink:0; }
+.geo-repeat:last-child { padding-bottom:0; }
+.geo-presence .sl-switch { width:100%; }
+.geo-presence .sl-switch button { flex:1; padding-inline:6px; min-width:0; }
+.geo-brand { --bar:#80938b; font-size:14px; }
+.geo-brand[data-own="true"] { --bar:#087854; }
+.geo-brand strong span { font-size:12px; color:var(--sl-green); }
+.geo-brand .geo-track { margin-top:7px; height:8px; }
+.geo-brand .sl-between > span { color:var(--sl-copy); font-size:13px; }
+.workspace .geo-domain > summary { font-size:14px; display:flex; gap:4px; align-items:center; min-height:45px; }
+.geo-domain { border-top:1px solid var(--sl-line); }
+.geo-domain > summary span { flex:1; }
+.geo-domain small,.geo-domain b { font-weight:520; color:var(--sl-muted); }
+.geo-domain[open] { padding-bottom:18px; }
+.geo-domain > .sl-link { margin-top:12px; }
+.geo-share { display:flex; gap:16px; padding-block:12px; }
+.geo-share span { color:var(--sl-copy); font-size:13px; }
+.geo-share b { display:block; color:var(--sl-ink); font-size:23px; letter-spacing:-.04em; }
+.geo-placement { padding:15px; background:var(--sl-shade); border-radius:11px; }
+.geo-placement button { margin-top:10px; }
+.geo-compare { padding:16px 22px; }
+.workspace .geo-compare summary { font-size:15px; }
+.geo-compare p { font-size:14px; margin-bottom:15px; }
+.geo-comparison { display:grid; grid-template-columns:minmax(0,1fr) minmax(350px,1fr); gap:24px; font-size:14px; }
+.geo-comparison svg { vertical-align:text-bottom; }
+.geo-comparison-grid,.geo-intent-line { display:grid; grid-template-columns: .6fr 1fr 1fr 1.3fr; gap:8px; text-align:right; font-size:13px; color:var(--sl-muted); }
+.geo-comparison-grid > span:nth-child(n+5) { display:contents; }
+.geo-comparison-grid b { font-weight:540; color:var(--sl-ink); }
+.geo-comparison-grid b:first-child { text-align:left; }
+.geo-intent-line { grid-template-columns:1.5fr 1fr 1fr .65fr; border-top:1px solid var(--sl-line); align-items:center; min-height:44px; padding-block:9px; }
+.geo-intent-line > span:first-child { text-align:left; }
+.geo-intent-line:not(:first-child) { color:var(--sl-ink); font-size:14px; }
+.geo-intent-line small { display:block; color:var(--sl-copy); }
+.geo-other { display:grid; grid-template-columns:minmax(0,1fr) 20px; padding:15px 12px; gap:6px; font-size:14px; }
+.geo-other[aria-pressed="true"] { background:#eff7f2; }
+.geo-other .sl-small { display:block; margin-top:4px; }
+.geo-other svg { grid-column:2; grid-row:1/3; }
+.geo-method { padding-top:10px; font-size:14px; }
+.geo-method .sl-source-links { margin-top:12px; }
+.geo-benchmark { scroll-margin-top:16px; }
+
+.geo-empty { padding:30px; display:grid; grid-template-columns:minmax(0,1.7fr) minmax(0,1fr); gap:45px; }
+:root .workspace .geo-empty h2 { margin:14px 0 10px; font-size:27px; }
+.geo-first,.geo-null,.geo-guidance,.geo-organic { border-radius:13px; padding:18px; background:var(--sl-shade); }
+.geo-first { margin-top:17px; }
+.geo-first p { color:var(--sl-ink); font-size:16px; font-weight:550; }
+.geo-first .sl-actions { margin-top:10px; }
+.geo-null { align-self:start; font-size:14px; }
+.geo-null > span { display:block; font-weight:620; margin-bottom:12px; }
+.geo-null .sl-between { gap:6px; padding:9px 0; border-top:1px solid var(--sl-line); }
+.geo-null .sl-link { margin-top:12px; }
+.geo-dialog-meta h3 { margin:8px 0 12px; }
+.geo-guidance.sl-stack { gap:13px; }
+.geo-need,.geo-excerpt { padding:13px 0; border-bottom:1px solid var(--sl-line); font-size:14px; }
+.geo-need p { margin-top:6px; }
+.geo-change { background:white; padding:15px; border-radius:10px; }
+.geo-change > * + *,.geo-organic > * + * { margin-top:9px; }
+.geo-change p,.geo-dialog-meta,.geo-guidance,.geo-organic { white-space:pre-wrap; font-size:14px; }
+.geo-change p.geo-warn { color:#84420c; }
+.geo-organic ol,.geo-organic ul { margin:10px 0; list-style:decimal; padding-left:23px; }
+.geo-organic ul { list-style:disc; }
+.workspace label.geo-excerpt { display:flex; align-items:start; gap:10px; cursor:pointer; }
+.workspace .geo-excerpt input { flex-shrink:0; }
+.workspace .geo-excerpt span { margin-top:0; color:var(--sl-ink); font-size:14px; }
+.workspace .geo-excerpt span small,.geo-source-pick small { display:block; color:var(--sl-muted); margin:5px 0 0; font-size:12px; }
+.geo-source-pick { display:flex; gap:10px; align-items:center; justify-content:space-between; font-size:14px; text-align:left; padding:13px 0; width:100%; color:var(--sl-green); border-bottom:1px solid var(--sl-line); }
+.geo-source-pick span { min-width:0; }
+.geo-source-pick:hover { background-color:var(--sl-shade); }
+@media(max-width:1170px){
+  .workspace .top-bar .sl-width { gap:17px; }
+  .workspace .top-bar nav { gap:4px; }
+  .workspace .top-bar nav a { padding-inline:10px; gap:6px; }
+  .geo-stat { padding:20px 16px; }
+  .geo-display .sl-card.sl-stack { padding:19px; }
+  .geo-work { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:18px; }
+  .report-tabs { gap:0; justify-content:space-between; }
+  .report-tabs a { font-size:14px; }
+}
+@media(max-width:1030px){
+  .workspace .top-bar nav svg { display:none; }
+  .workspace .top-bar nav a { padding-inline:8px; }
+  .workspace .top-bar .sl-width { gap:10px; }
+  .workspace .geo-setup { padding:22px; }
+  .geo-onboard { gap:30px; }
+  .geo-setup .sl-grid2 { gap:12px; }
+  .geo-empty { gap:24px; padding:23px; }
+  .geo-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .geo-stat:nth-child(3) { border-left:0; }
+  .geo-stat:nth-child(n+3) { border-top:1px solid var(--sl-line); }
+  .geo-comparison { grid-template-columns:minmax(0,1fr); gap:11px; }
+}
+@media(max-width:880px){
+  .workspace .top-bar .sl-width { flex-wrap:wrap; gap:10px; padding:12px 0 9px; }
+  .workspace .top-bar nav { order:3; width:100%; justify-content:space-between; }
+  .workspace .top-bar nav a { padding:9px 12px; }
+  .workspace .top-bar nav svg { display:block; }
+  .geo-work { grid-template-columns:minmax(0,1fr); }
+  .geo-filter { grid-template-columns:minmax(0,1fr) minmax(130px,.62fr); }
+  .geo-opening { padding-top:0; }
+  .geo-example { padding:21px; }
+  .geo-example-chart>div { font-size:13px; grid-template-columns:94px 1fr 21px; gap:10px; }
+  .workspace .geo-home { padding-top:42px; }
+  .geo-onboard { grid-template-columns:minmax(0,1fr); }
+  .geo-onboard .geo-opening { display:grid; grid-template-columns:1fr 1fr; gap:8px 26px; }
+  .geo-opening > * { grid-column:1; }
+  .geo-opening .geo-example { grid-column:2; grid-row:1/5; margin:0; align-self:center; }
+  .geo-opening h1 em { display:inline; }
+  :root .workspace .geo-opening h1 { margin:6px 0; }
+  .workspace .geo-opening .sl-sub { margin:0; font-size:16px; }
+  .geo-active .report-tabs { gap:0; justify-content:space-between; }
+}
+@media(max-width:740px){
+  .workspace .geo-home { padding-top:31px; }
+  .geo-onboard { gap:22px; }
+  .geo-onboard .geo-opening { display:flex; flex-direction:column; gap:10px; }
+  :root .workspace .geo-opening h1 { font-size:clamp(34px,7vw,44px); }
+  .geo-opening .geo-example { max-width:100%; width:100%; padding:12px 16px; border-radius:12px; }
+  .geo-opening .geo-example > :not(:last-child) { display:none; }
+  .geo-opening .geo-example > :last-child { padding:0; border:0; }
+  .geo-callout { grid-template-columns:20px minmax(0,1fr); gap:9px 12px; padding:16px; }
+  .geo-callout > .sl-link { grid-column:2; }
+  .geo-empty { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .geo-controls { gap:12px; }
+  .geo-controls label { flex-basis:100%; }
+  .geo-project-row { grid-template-columns:minmax(0,1fr) auto; padding:15px; gap:5px; }
+  .geo-project-row > svg { grid-column:2; grid-row:1/3; }
+}
+@media(max-width:630px){
+  .workspace .top-bar nav svg { display:none; }
+  .workspace .top-bar nav a { padding-inline:7px; font-size:13px; }
+  .geo-home-actions { gap:9px 15px; margin-top:18px; }
+  .geo-home-actions .sl-btn { padding-inline:12px; min-height:44px; }
+  .geo-board > .sl-between { padding:15px; gap:4px; }
+  .geo-board > .sl-between > * { flex-basis:100%; }
+  .geo-stat { padding:15px; }
+  .geo-stat .sl-inline { font-size:13px; gap:6px; }
+  .geo-stat .sl-small { font-size:12px; }
+  .geo-stat-line { font-size:12px; }
+  .geo-stat-line span { flex-basis:100%; }
+  .geo-toolbar > .sl-actions { gap:10px; }
+  .geo-toolbar .sl-actions :is(.sl-btn,.sl-link) { font-size:13px; gap:4px; }
+  .geo-toolbar .sl-actions .sl-btn { padding:0 10px; }
+  .geo-display .sl-card.sl-stack,.geo-compare,.geo-empty,.workspace .geo-setup { padding:17px; }
+  .geo-q-body strong { font-size:15px; }
+  .geo-guidance,.geo-organic { padding:14px; }
+  .geo-comparison-grid,.geo-intent-line { font-size:12px; gap:5px; }
+  .geo-filter { grid-template-columns:minmax(0,1fr); gap:8px; }
+  .geo-filter input,.geo-filter select,.geo-controls select { font-size:16px; }
+  .geo-setup .sl-grid2 { grid-template-columns:minmax(0,1fr); }
+  .geo-setup .sl-between > .sl-btn { width:100%; }
+  .geo-setup .sl-between { justify-content:center; gap:8px; }
+}
+@media(max-width:480px){
+  .report-tabs,.geo-active .report-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; }
+  .report-tabs a { font-size:12px; }
+  .workspace .top-bar nav a { padding-inline:4px; font-size:12px; }
+  .workspace .top-bar nav { gap:1px; }
+  .geo-stat .sl-inline svg { display:none; }
+  .geo-toolbar .sl-actions .sl-link { order:3; }
+  .geo-toolbar .sl-actions .sl-link svg { display:none; }
+  .geo-stat { padding:13px; }
+  .geo-stat-line strong { font-size:29px; }
+  .geo-q-stats { font-size:12px; gap:6px 11px; }
+  .geo-comparison-grid,.geo-intent-line { grid-template-columns:.85fr 1fr 1fr 1.3fr; font-size:11px; }
+  .geo-q,.geo-repeat { gap:7px; }
+  .geo-repeat { flex-wrap:wrap; }
+  .geo-presence .sl-switch button { font-size:12px; }
+  .workspace .hero-copy .kicker { letter-spacing:.025em; font-size:10px; }
+}
+@media(max-width:390px){
+  .workspace .top-bar nav a { padding:9px 3px; font-size:11.5px; }
+  .geo-home-actions .sl-btn,.geo-home-actions .sl-link { font-size:13px; gap:4px; }
+  .geo-stat .sl-inline { font-size:12px; }
+  .geo-stat { padding:13px 9px; }
+  .geo-toolbar .sl-actions svg { display:none; }
+  .geo-comparison-grid { grid-template-columns:.65fr .9fr .85fr 1.4fr; }
+}
+@media print{
+  .workspace .report-page.geo-active .report-screen,.geo-active .report-layout,.geo-active .audit-report { display:block !important; }
+  .geo-active .report-screen > :not(.report-layout),.geo-active .audit-report > :not(.geo-print) { display:none !important; }
+  .geo-print { color:black; }
+  .geo-print p { white-space:pre-wrap; }
+}
+
+.workspace .report-tabs a > .tab-badge { color:#445c52; }
+@media screen {
+  .geo-active .report-heading { margin:0; padding:21px 0 16px; }
+  :root .workspace .geo-active .report-heading h1 { font-size:clamp(24px,2.7vw,34px); margin:5px 0 3px; }
+  .geo-active .report-heading :is(a,span) { font-size:14px; }
+}
+@media screen and (min-width:970px) {
+  .sl-page.geo-active { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 25px; padding-top:26px; }
+  .geo-active .report-screen { grid-column:1/-1; min-width:0; }
+  .geo-active .report-heading { grid-row:1; grid-column:1; min-width:0; padding:6px 0 18px; }
+  .geo-active .report-actions { grid-row:1; grid-column:2; gap:19px; }
+  .geo-active .report-actions .sl-btn { padding-inline:12px; }
+}
+@media screen and (max-width:640px) {
+  .geo-active .report-heading { padding:12px 0 16px; }
+  .geo-active .report-actions > a { display:none; }
+  .geo-active .report-heading .kicker { display:none; }
+  .geo-display { gap:14px; }
+  .geo-active .audit-report { gap:14px; }
+  .geo-toolbar { display:grid; grid-template-columns:1fr auto; gap:8px; padding:1px 0; }
+  .geo-toolbar .sl-actions:has(.sl-btn) { grid-column:1/-1; }
+  .geo-toolbar .sl-actions { gap:8px; }
+  :root .workspace .geo-toolbar h2 { font-size:23px; }
+  .geo-toolbar .sl-small { font-size:13px; margin-top:3px; }
+  .geo-stat .sl-small { margin-top:6px; }
+  .geo-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .geo-controls label:nth-child(2):last-child, .geo-controls label:only-child { grid-column:1/-1; }
+  .geo-controls label:nth-child(2):not(:last-child) { grid-column:1/-1; grid-row:1; }
+}
+
+.geo-trends { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:15px; }
+.geo-trends > div { background:var(--sl-shade); padding:16px; border-radius:12px; }
+.geo-trends > div > span { font-size:14px; font-weight:550; }
+.geo-trends .geo-delta { display:flex; align-items:center; gap:11px; margin:6px 0; font-size:24px; letter-spacing:-.03em; }
+.geo-trends .geo-delta strong:first-child { color:var(--sl-muted); font-weight:500; }
+.workspace .geo-compare p.sl-small { margin:0; font-size:13px; }
+@media(max-width:720px){
+  .geo-trends { grid-template-columns:1fr; gap:6px; }
+  .geo-trends > div { display:grid; grid-template-columns:1fr auto; gap:4px; align-items:center; padding:10px 13px; }
+  .geo-trends .geo-delta { font-size:17px; gap:5px; margin:0; }
+  .geo-trends p { grid-column:1/-1; }
+}

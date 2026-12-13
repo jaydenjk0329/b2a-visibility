@@ -7,9 +7,9 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import answers, benchmark, catalog, research, robots, storage
+from . import answers, benchmark, catalog, geo, optimization, research, robots, storage
 from .audit import Brief, audit
-from .example import example
+from .example import example, geo_example
 from .feed import FeedRow
 from .network import InvalidURL, ReadError
 from .sources import SOURCES
@@ -33,6 +33,7 @@ def _present(report):
         **report,
         "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
         "metrics": benchmark.metrics(report["answers"]),
+        "rounds": geo.rounds(report),
         "suggested_questions": benchmark.suggestions(report),
     }
 
@@ -93,8 +94,37 @@ def create(brief: Brief):
             raise HTTPException(502, str(exc)) from exc
 
 
+@router.post("/geo", status_code=201)
+def start_geo(body: benchmark.Project):
+    """A single atomic save of a page audit and its editable, unbranded question set."""
+    with _capacity():
+        try:
+            report = audit(body.brief)
+        except InvalidURL as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except ReadError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        questions = [
+            q
+            for q in benchmark.suggestions(report)
+            if q["intent"] != "other"
+            and not any(
+                answers.in_prompt(n, q["prompt"])
+                for n in [body.brief.brand, *body.competitors, report["domain"]]
+            )
+        ]
+        if not questions:
+            raise HTTPException(422, "Use a category or buyer question that leaves out the tracked names.")
+        report["benchmark"] = benchmark.Plan(
+            brand=body.brief.brand, competitors=body.competitors, questions=questions
+        ).model_dump()
+        return _present(storage.save(report))
+
+
 @router.get("/audits/{audit_id}")
 def report(audit_id: str):
+    if audit_id == "geo-example":
+        return _present(geo_example())
     if audit_id in {"example", "example-revised"}:
         return _present(example(audit_id == "example-revised"))
     return _saved(audit_id)
@@ -122,13 +152,19 @@ def task(audit_id: str, key: str, body: Progress):
     return _required(storage.update(audit_id, toggle))
 
 
-def _add(audit_id, answer):
-    return _required(storage.update(audit_id, lambda r: r["answers"].insert(0, answer)))
+def _add(original, observations):
+    # A long provider request belongs to the round in which it was issued.
+    for answer in observations:
+        answer["round_id"] = geo.active(original)
+    return _required(
+        storage.update(original["id"], lambda r: r.update(answers=observations[::-1] + r["answers"]))
+    )
 
 
 @router.post("/audits/{audit_id}/answers")
 def attach(audit_id: str, body: answers.ImportAnswer):
-    return _add(audit_id, answers.import_answer(body, _saved(audit_id)["url"]))
+    original = _saved(audit_id)
+    return _add(original, [answers.import_answer(body, original["url"])])
 
 
 @router.post("/audits/{audit_id}/search")
@@ -139,7 +175,8 @@ def search(audit_id: str, body: answers.SearchQuestion):
                 from .perplexity import live_answer
             else:
                 live_answer = answers.live_answer
-            return _add(audit_id, live_answer(body, _saved(audit_id)["url"]))
+            original = _saved(audit_id)
+            return _add(original, [live_answer(body, original["url"])])
         except answers.SearchUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -148,6 +185,9 @@ def search(audit_id: str, body: answers.SearchQuestion):
 def delete_answer(audit_id: str, answer_id: str):
     def discard(r):
         r["answers"] = [a for a in r["answers"] if a["id"] != answer_id]
+        if "source_notes" in r:
+            cited = {s["url"] for a in r["answers"] for s in a["sources"]}
+            r["source_notes"] = {url: note for url, note in r["source_notes"].items() if url in cited}
 
     return _required(storage.update(audit_id, discard))
 
@@ -155,10 +195,7 @@ def delete_answer(audit_id: str, answer_id: str):
 @router.put("/audits/{audit_id}/answers/{answer_id}/review")
 def review_answer(audit_id: str, answer_id: str, body: answers.AnswerReview):
     def review(report):
-        answer = next((a for a in report["answers"] if a["id"] == answer_id), None)
-        if not answer:
-            raise HTTPException(404, "The answer was deleted.")
-        answer["review"] = body.model_dump()
+        _answer(report, answer_id)["review"] = body.model_dump()
 
     return _required(storage.update(audit_id, review))
 
@@ -228,6 +265,67 @@ def plan(audit_id: str, body: benchmark.Plan):
 
 @router.post("/audits/{audit_id}/import")
 def attach_samples(audit_id: str, body: benchmark.Samples):
-    source = _saved(audit_id)["url"]
-    observations = [answers.import_answer(item, source) for item in body.answers]
-    return _required(storage.update(audit_id, lambda r: r.update(answers=observations[::-1] + r["answers"])))
+    original = _saved(audit_id)
+    return _add(original, [answers.import_answer(item, original["url"]) for item in body.answers])
+
+
+@router.post("/audits/{audit_id}/rounds", status_code=201)
+def new_round(audit_id: str, body: geo.Round):
+    try:
+        return _required(storage.update(audit_id, lambda r: geo.begin(r, body)))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.put("/audits/{audit_id}/sources")
+def label_source(audit_id: str, body: geo.Attribution):
+    try:
+        return _required(storage.update(audit_id, lambda r: geo.classify(r, body)))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _answer(report, answer_id):
+    found = next((a for a in report["answers"] if a["id"] == answer_id), None)
+    if found is None:
+        raise HTTPException(404, "The answer was deleted.")
+    return found
+
+
+@router.put("/audits/{audit_id}/answers/{answer_id}/organic")
+def compare_organic(audit_id: str, answer_id: str, body: geo.Organic):
+    def save(report):
+        answer = _answer(report, answer_id)
+        try:
+            answer["organic"] = geo.organic_comparison(answer, body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    return _required(storage.update(audit_id, save))
+
+
+@router.delete("/audits/{audit_id}/answers/{answer_id}/organic")
+def remove_organic(audit_id: str, answer_id: str):
+    return _required(storage.update(audit_id, lambda r: _answer(r, answer_id).pop("organic", None)))
+
+
+@router.get("/audits/{audit_id}/answers/{answer_id}/opportunity")
+def opportunity(audit_id: str, answer_id: str):
+    item = report(audit_id)
+    return optimization.opportunity(item, _answer(item, answer_id))
+
+
+@router.put("/audits/{audit_id}/answers/{answer_id}/experiment")
+def save_experiment(audit_id: str, answer_id: str, body: optimization.Experiment):
+    def apply(item):
+        try:
+            optimization.save(item, _answer(item, answer_id), body)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    return _required(storage.update(audit_id, apply))
+
+
+@router.delete("/audits/{audit_id}/answers/{answer_id}/experiment")
+def clear_experiment(audit_id: str, answer_id: str):
+    return _required(storage.update(audit_id, lambda r: _answer(r, answer_id).pop("experiment", None)))

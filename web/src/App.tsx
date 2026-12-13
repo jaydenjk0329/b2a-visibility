@@ -1,5 +1,12 @@
 import { Suspense, lazy, useEffect, useState } from "react";
-import { BookOpen, History as HistoryIcon, ScanLine, UsersRound, Bot } from "lucide-react";
+import {
+  ChartNoAxesCombined,
+  BookOpen,
+  History as HistoryIcon,
+  ScanLine,
+  UsersRound,
+  Bot,
+} from "lucide-react";
 import type { Job } from "./types";
 import { Start } from "./Start";
 import { ZoomRoot } from "./Lightbox";
@@ -8,6 +15,7 @@ import { Loading, Unavailable } from "./workspace/UI";
 import { History } from "./workspace/History";
 import { Method } from "./workspace/Method";
 
+const GeoStart = lazy(() => import("./workspace/GeoStart"));
 const Robots = lazy(() => import("./workspace/Robots"));
 const Audit = lazy(() => import("./workspace/Audit"));
 const Shoppers = lazy(() => import("./workspace/Shoppers"));
@@ -32,6 +40,7 @@ function getRoute() {
   };
 }
 const nav = [
+  { id: "geo", label: "GEO", icon: ChartNoAxesCombined },
   { id: "new", label: "New audit", icon: ScanLine },
   { id: "history", label: "History", icon: HistoryIcon },
   { id: "robots", label: "robots.txt", icon: Bot },
@@ -80,7 +89,7 @@ export function App() {
     return () => removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    document.title = `Shortlist · ${({ new: "AI visibility audit", method: "How it works", robots: "robots.txt checker", history: "History", audit: "Audit report", memory: "Panel memory" } as Record<string, string>)[key] || "Shopper tests"}`;
+    document.title = `Shortlist · ${({ geo: "Generative engine optimization", new: "AI visibility audit", method: "How it works", robots: "robots.txt checker", history: "History", audit: "Audit report", memory: "Panel memory" } as Record<string, string>)[key] || "Shopper tests"}`;
     window.scrollTo(0, 0);
   }, [key, id, pid]);
 
@@ -94,6 +103,7 @@ export function App() {
   const config = settings.data;
   function content() {
     if (key === "new") return <Start key={url} initialURL={url} />;
+    if (key === "geo") return <GeoStart key={url} initialURL={url} />;
     if (key === "robots") return <Robots key={url} initialURL={url} />;
     if (key === "history") return <History />;
     if (key === "memory") return <Memory />;
@@ -110,7 +120,7 @@ export function App() {
   return (
     <>
       <div className="workspace">
-        <Header page={key} />
+        <Header page={key === "audit" && tab === "geo" ? "geo" : key} />
       </div>
       <main className={legacy ? "legacy-view" : "workspace sl-main"}>
         <Suspense fallback={<Loading />}>{content()}</Suspense>

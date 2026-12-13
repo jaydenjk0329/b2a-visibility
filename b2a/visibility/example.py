@@ -90,7 +90,8 @@ def example(revised=False):
             "note": "The answer mentions the pack but leaves two requirements unresolved.",
         }
         result["answers"][1]["review"] = {"verdict": "absent", "note": ""}
-    for answer in result["answers"]:
+    for i, answer in enumerate(result["answers"]):
+        answer["id"] = "example-" + str(i)
         answer["competitors"] = {name: name in answer["text"] for name in ("Junction", "Bridge")}
     result["research"] = sample_scan(result)
     return result
@@ -133,3 +134,202 @@ def sample_scan(report):
         "read": len(rows),
         "opportunities": _gaps(report, rows),
     }
+
+
+def geo_example():
+    """Two fictional collections, outside the user's data and all provider calls."""
+    from . import geo, optimization
+    from .benchmark import Plan
+
+    report = example(True)
+    report["id"] = "geo-example"
+    report["brief"]["previous_id"] = ""
+    report["created_at"] = "2026-05-12T12:00:00+00:00"
+    current = "a" * 32
+    report["geo_rounds"] = [
+        {
+            "id": current,
+            "name": "After the fit guide",
+            "created_at": "2026-06-02T12:00:00+00:00",
+            "note": "Added a sleeve size and a link to the return terms. Same buyer questions and models.",
+        }
+    ]
+    peers = ["Junction", "Bridge"]
+    questions = [
+        {
+            "intent": "broad",
+            "segment": "Category",
+            "prompt": "Which commuter backpacks should I shortlist for cycling to work?",
+        },
+        {
+            "intent": "specific",
+            "segment": "Laptop fit",
+            "prompt": "Which commuter bags fit a 16-inch laptop under $120?",
+        },
+        {"intent": "specific", "segment": "Rain", "prompt": DEMO.prompt},
+        {
+            "intent": "specific",
+            "segment": "Returns",
+            "prompt": "Which commuter backpacks offer free returns within 30 days?",
+        },
+    ]
+    report["benchmark"] = Plan(brand="Fieldwork", competitors=peers, questions=questions).model_dump()
+    guide = "https://carryguide.example/commuter-packs"
+    test = DEMO.source_url
+    competitor = "https://junction.example/bags/metro"
+    returns = "https://fieldwork.example/returns"
+    review = "https://cycleweekly.example/touring-bags"
+    report["source_notes"] = {
+        guide: {"role": "editorial", "note": "Fictional editorial comparison of four commuter packs."},
+        competitor: {"role": "competitor", "note": "Junction’s product page."},
+    }
+
+    def add(round_id, engine, idx, text, verdict, links=(), note=""):
+        q = questions[idx]
+        item = import_answer(
+            ImportAnswer(
+                engine="Example " + engine,
+                brand="Fieldwork",
+                competitors=peers,
+                context="US · English",
+                search_setting="on",
+                **q,
+                text=text,
+                sources=list(links),
+            ),
+            DEMO.url,
+        )
+        day = "2026-05-12" if round_id == geo.FIRST else "2026-06-02"
+        index = len(report["answers"])
+        item.update(
+            id=f"sample-{index}",
+            round_id=round_id,
+            created_at=f"{day}T12:{index:02d}:00+00:00",
+            review={"verdict": verdict, "note": note},
+        )
+        report["answers"].insert(0, item)
+        return item
+
+    for engine in ("A", "B"):
+        add(
+            geo.FIRST,
+            engine,
+            0,
+            "Start with Junction for rainy commutes and Bridge for short trips.",
+            "absent",
+            [guide, review],
+        )
+        add(
+            geo.FIRST,
+            engine,
+            1,
+            "The Fieldwork Drift has a large sleeve. Check the precise dimensions.",
+            "considered",
+            [test],
+        )
+        add(
+            geo.FIRST,
+            engine,
+            2,
+            "Junction is waterproof but exceeds the budget. I couldn’t verify a fit.",
+            "absent",
+            [guide, competitor],
+        )
+        add(
+            geo.FIRST,
+            engine,
+            3,
+            "Bridge advertises a returns window. I’d confirm the fees before ordering.",
+            "absent",
+            [guide],
+        )
+    add(
+        current,
+        "B",
+        0,
+        "Junction, Bridge and Fieldwork all make cycling packs.",
+        "considered",
+        [guide, review],
+    )
+    add(
+        current,
+        "B",
+        1,
+        f"I’d pick Fieldwork. Its padded sleeve takes a 16-inch computer. {DEMO.url} The pack is $98.",
+        "recommended",
+        [test],
+    )
+    add(
+        current, "B", 2, "Junction may handle rain, but the bag costs more than $120.", "absent", [competitor]
+    )
+    add(current, "B", 3, "Confirm the final cost of a return before ordering.", "unreviewed")
+    add(
+        current,
+        "A",
+        0,
+        "I’d shortlist Junction and Bridge for commuting. Consider carrying comfort on longer journeys.",
+        "absent",
+        [guide, review],
+    )
+    add(
+        current,
+        "A",
+        0,
+        "Junction has a waterproof shell. Bridge is another option for shorter trips.",
+        "absent",
+        [guide, competitor],
+    )
+    add(
+        current,
+        "A",
+        1,
+        f"Fieldwork is my pick. The $98 Drift fits a 16-inch laptop. {DEMO.url} Junction is above budget.",
+        "recommended",
+        [test],
+    )
+    add(
+        current,
+        "A",
+        1,
+        f"I’d choose Fieldwork for the 16-inch sleeve. {DEMO.url} Check the exact case size.",
+        "recommended",
+        [test],
+    )
+    objection = add(
+        current,
+        "A",
+        2,
+        "I’d avoid Fieldwork for this request. Its shell is water-resistant, not waterproof. Junction costs more than $120.",
+        "against",
+        [test, competitor, guide],
+        "A spray test does not establish waterproofing.",
+    )
+    add(
+        current,
+        "A",
+        3,
+        f"Fieldwork offers free returns on full-price bags within 30 days. {returns} Check exclusions before purchase.",
+        "considered",
+        [guide],
+    )
+    objection["organic"] = geo.organic_comparison(
+        objection,
+        geo.Organic(recorded="2026-06-02", market="US · English", urls=[DEMO.url, test, review, competitor]),
+    )
+    proof = [
+        p["id"]
+        for p in optimization.opportunity(report, objection)["evidence"]
+        if "water-resistant" in p["quote"]
+    ]
+    optimization.save(
+        report,
+        objection,
+        optimization.Experiment(
+            method="limitations",
+            proof=proof,
+            proposal="The Drift is a water-resistant commuter backpack designed for cyclists. Check the rain rating before riding in heavy rain.",
+            note="State the rain limitation before listing capacity and sleeve size.",
+        ),
+    )
+    objection["experiment"]["saved_at"] = "2026-06-02T13:00:00+00:00"
+    return report

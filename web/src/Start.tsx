@@ -8,7 +8,7 @@ import {
   Globe2,
   Link2,
   LoaderCircle,
-  ScanLine,
+  ChartNoAxesCombined,
   SlidersHorizontal,
 } from "lucide-react";
 import {
@@ -32,8 +32,10 @@ export function AuditForm({
   initialURL = "",
   onBusy,
   mode,
+  proposal,
 }: {
   previous?: Report;
+  proposal?: { description: string; prompt: string };
   initialURL?: string;
   onBusy?: (busy: boolean) => void;
   mode?: "revision" | "edit" | "published";
@@ -61,8 +63,8 @@ export function AuditForm({
       name: previous.title.slice(0, 120),
       brand: previous.brand,
       category: previous.category,
-      prompt: previous.brief.prompt,
-      description: data.description || data.excerpt || "",
+      prompt: proposal?.prompt && proposal.prompt.length <= 450 ? proposal.prompt : previous.brief.prompt,
+      description: proposal?.description || data.description || data.excerpt || "",
       price: data.price && data.currency ? (data.price + " " + data.currency).slice(0, 60) : "",
     };
   });
@@ -363,7 +365,7 @@ export function Start({ initialURL }: { initialURL?: string }) {
       <div className="sl-hero">
         <section className="hero-copy">
           <div className="kicker">
-            <ScanLine size={19} /> AI visibility audit
+            <ChartNoAxesCombined size={19} /> GEO · Generative engine optimization
           </div>
           <h1>
             Will AI recommend
@@ -371,8 +373,21 @@ export function Start({ initialURL }: { initialURL?: string }) {
             <em>your product?</em>
           </h1>
           <p>
-            See what search crawlers can read, which buyer questions your page answers, and what to fix first.
+            Track when assistants mention your brand, which sources they cite and where competitors appear
+            instead.
           </p>
+          <div className="sl-actions geo-home-actions">
+            <a
+              className="sl-btn primary"
+              href={"#geo" + (initialURL ? "&url=" + encodeURIComponent(initialURL) : "")}
+            >
+              Track AI visibility <ArrowRight size={17} />
+            </a>
+            <a className="sl-link" href={reportLink("geo-example", "geo")}>
+              View GEO example <ChevronRight size={16} />
+            </a>
+          </div>
+          <div className="geo-divider">Check a single page</div>
           <AuditForm initialURL={initialURL} onBusy={setBusy} />
         </section>
         <div className="hero-art">

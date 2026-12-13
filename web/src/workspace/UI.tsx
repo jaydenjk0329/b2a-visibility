@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -149,6 +149,7 @@ export function Modal({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
@@ -158,7 +159,7 @@ export function Modal({
     <dialog
       ref={ref}
       className={wide ? "sl-modal wide" : "sl-modal"}
-      aria-labelledby="sl-dialog-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -169,7 +170,7 @@ export function Modal({
     >
       <div className="sl-stack">
         <div className="sl-between">
-          <h2 id="sl-dialog-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button className="sl-icon" type="button" aria-label="Close" disabled={busy} onClick={close}>
             <X size={19} />
           </button>

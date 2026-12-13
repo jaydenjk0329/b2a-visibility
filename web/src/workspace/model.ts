@@ -1,3 +1,4 @@
+import type { SearchSetting, Experiment, Organic, Round, SourceNote } from "./geo";
 import { useEffect, useState } from "react";
 import type { Research, Interpretation, TestPrompt, Plan, Metrics, Provider } from "./intelligence";
 
@@ -58,6 +59,11 @@ export interface Settings {
   shoppers: boolean;
 }
 export interface Answer {
+  context?: string;
+  search_setting?: SearchSetting;
+  round_id?: string;
+  organic?: Organic;
+  experiment?: Experiment;
   segment?: string;
   provider?: Provider | "import";
   primed_competitors?: string[];
@@ -98,11 +104,16 @@ interface Snapshot {
   summary: Summary;
 }
 export interface Row extends Snapshot {
+  brand?: string;
+  tracked?: number;
+  rounds?: number;
   prompt: string;
   answers: number;
   completed: number;
 }
 export interface Report extends Snapshot {
+  rounds: Round[];
+  source_notes?: Record<string, SourceNote>;
   method?: number;
   suggestions?: { url: string; label: string; topic: string }[];
   research?: Research;

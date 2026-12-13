@@ -11,6 +11,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { latestRound, roundName } from "./geo";
 import { download, message, type Report, type Settings, type Update } from "./model";
 import { providerLabel, type Plan, type Provider, type TestPrompt } from "./intelligence";
 import { CopyButton, Modal, Notice } from "./UI";
@@ -60,6 +61,9 @@ function exportAnswers(report: Report) {
       "site_word_share_pct",
       "site_position_adjusted_share_pct",
       "answer",
+      "round",
+      "search_setting",
+      "test_context",
     ],
   ];
   for (const a of report.answers) {
@@ -88,6 +92,9 @@ function exportAnswers(report: Report) {
       a.exposure?.word_share,
       a.exposure?.weighted_share,
       a.text,
+      roundName(report, a.round_id),
+      a.search_setting ?? (a.mode === "web" ? "on" : "unknown"),
+      a.context,
     ]);
   }
   download(
@@ -327,7 +334,9 @@ function ImportDialog({ report, close, update, busy }: DialogProps) {
   };
   const template =
     promptsFor(plan)
-      .map((q) => JSON.stringify({ ...q, engine: "", text: "", sources: [] }))
+      .map((q) =>
+        JSON.stringify({ ...q, engine: "", text: "", sources: [], search_setting: "unknown", context: "" })
+      )
       .join("\n") + "\n";
   async function open(file?: File) {
     if (!file) return;
@@ -606,6 +615,9 @@ export function Benchmark(props: Props & { test: (seed: Seed) => void }) {
           {plan ? "Edit questions" : "Build question set"}
         </button>
       </div>
+      {report.rounds.length > 1 && (
+        <p className="sl-small">New tests and imports go to {latestRound(report).name}.</p>
+      )}
       {plan ? (
         <div>
           <p className="sl-small">Tracking {[plan.brand, ...plan.competitors].join(" · ")}</p>

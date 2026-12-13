@@ -1,3 +1,4 @@
+import type { GeoData } from "./geo";
 import type { Answer, Check, Report } from "./model";
 
 export type Role = "site" | "source" | "competitor";
@@ -63,7 +64,7 @@ export interface Metrics {
     urls: { shared: number; unique: number };
     domains: { shared: number; unique: number };
   }[];
-  groups: {
+  groups: (GeoData & {
     provider: Provider | "import";
     mode: Answer["mode"];
     engine: string;
@@ -84,7 +85,7 @@ export interface Metrics {
       recommended: number;
     }[];
     misses: { answer_id: string; prompt: string; others: string[] }[];
-  }[];
+  })[];
 }
 export function siteLabel(url: string) {
   try {

@@ -4,6 +4,8 @@ Shortlist asks three different questions. Can a search system read this page? Do
 
 The first two questions lend themselves to repeatable page checks. The third requires an observed answer. A shopper simulation adds another perspective once someone has already reached the page. Mixing these measurements into one prediction would hide the difference between being retrieved, being mentioned and being chosen.
 
+The [GEO workflow](geo.md) connects the three questions. It keeps source ownership reviews, saved passage evidence, before-and-after counts and explicitly labeled experiments separate from the page score.
+
 ## The nine sources
 
 ### 1. Which crawlers have access?

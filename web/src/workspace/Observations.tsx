@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, NotebookPen, Repeat2 } from "lucide-react";
 import { dateText, message, reportLink, type Answer, type Report, type Update, type Verdict } from "./model";
+import { roundName, searchLabel } from "./geo";
 import { Modal, Notice } from "./UI";
 
 const verdicts: Record<Verdict, string> = {
@@ -120,7 +121,7 @@ function review(id: string) {
   }
 }
 
-function DiscoveryGroup({ group }: { group: Group }) {
+function DiscoveryGroup({ group, report }: { group: Group; report: Report }) {
   const { brand, engine, mode, samples, segments, domains, names, misses } = group;
   return (
     <section className="discovery-group">
@@ -129,7 +130,9 @@ function DiscoveryGroup({ group }: { group: Group }) {
           {brand} · {engine}
         </h3>
         <span className="sl-small">
-          {samples} {samples === 1 ? "reply" : "replies"} · {mode === "web" ? "API search" : "Imported"}
+          {samples} {samples === 1 ? "reply" : "replies"} · {mode === "web" ? "API search" : "Imported"} ·{" "}
+          {roundName(report, group.round_id)} · {searchLabel(group.search_setting)}
+          {group.context && " · " + group.context}
         </span>
       </div>
       <table aria-label={"Discovery for " + brand + " in " + engine}>
@@ -236,7 +239,7 @@ export function Observations({ report }: { report: Report }) {
         </p>
       </div>
       {groups.map((g, i) => (
-        <DiscoveryGroup key={i} group={g} />
+        <DiscoveryGroup key={i} group={g} report={report} />
       ))}
       {!!report.metrics.overlap?.length && (
         <details className="sl-stack">
@@ -304,7 +307,8 @@ export function PrintedObservations({ report }: { report: Report }) {
       {report.metrics.groups.map((g, i) => (
         <section key={i}>
           <h3>
-            Unprompted discovery · {g.brand} · {g.engine} · {g.mode}
+            Unprompted discovery · {g.brand} · {g.engine} · {g.mode} · {roundName(report, g.round_id)} ·{" "}
+            {searchLabel(g.search_setting)} {g.context}
           </h3>
           <p>
             {g.samples} replies. Each name counts once per reply. Share uses all tracked mentions in this
@@ -340,6 +344,8 @@ function latest(answers: Answer[]) {
       a.mode,
       a.provider ?? (a.mode === "web" ? "openai" : "import"),
       a.engine,
+      a.search_setting ?? (a.mode === "web" ? "on" : "unknown"),
+      a.context ?? "",
       a.brand.toLowerCase(),
       a.intent,
       a.prompt,

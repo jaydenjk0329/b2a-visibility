@@ -1,8 +1,8 @@
 # Shortlist
 
-**Find out what a search crawler can read, which buyer questions your page answers and what to fix first.** Start with a public URL or an unpublished draft. Get evidence for ten checks and compare revisions. Collect real assistant answers to see whether your brand appears and whether your site gets cited.
+**See which brands AI assistants recommend, which sources they cite and where buyers pass you over.** Shortlist is a private workspace for generative engine optimization (GEO). Start with a public URL or draft, record real answers, check competing sources, test a supported change and repeat the same buyer questions.
 
-[![Shortlist start screen with a URL field, a draft option and the fictional Fieldwork backpack example](docs/media/shortlist.png)](docs/media/shortlist-report.png)
+[![Fictional GEO report for a commuter backpack, showing mentions, citations, reviewed recommendations and competitor-only replies](docs/media/geo.png)](docs/geo.md)
 
 ## Try it locally
 
@@ -12,11 +12,15 @@ With Docker and a current Docker Compose plugin, run the following from the repo
 docker compose up --build
 ```
 
-Open [Shortlist](http://127.0.0.1:4620/), the [example report](http://127.0.0.1:4620/#audit=example) or the [robots.txt checker](http://127.0.0.1:4620/#robots). The first build downloads Chromium. Page audits, research scans, rule previews, drafts, answer imports, comparisons and feed validation all work without a model key.
+Open [GEO projects](http://127.0.0.1:4620/#geo), the [fictional GEO walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo), the [page audit example](http://127.0.0.1:4620/#audit=example) or the [robots.txt checker](http://127.0.0.1:4620/#robots). The first build downloads Chromium. Page audits, research scans, rule previews, drafts, answer imports, comparisons and feed validation all work without a model key.
 
 **Keep this workspace private.** It has a single shared history and no sign-in. The supplied Compose configuration binds to loopback. [Running and backing up Shortlist](docs/DEPLOY.md) covers private access, data retention and optional providers.
 
-## One useful first session
+## Measure real answers
+
+[The GEO guide](docs/geo.md) walks through question design, free imports, optional provider runs, reviewing recommendations, identifying outside sources, comparing Google organic results, testing an edit and measuring matched retests. A mention, a citation and a recommendation each have their own denominator. Page readiness stays separate from all three.
+
+## Investigate a page
 
 1. **Try a buyer’s question.** Enter a product page, then expand Buyer context. Try a request like “Find a commuter backpack under $120 that fits a 16-inch laptop and has free returns.” Use the exact brand and a general category. Add an independent review URL if you have one.
 2. **Inspect the report.** Expand a check to see what the reader found, where the rule came from and what to verify. Start with access restrictions. Buyer fit shows the actual supporting words, conflicts and missing details.
