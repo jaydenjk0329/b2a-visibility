@@ -12,13 +12,16 @@ const verdicts: Record<Verdict, string> = {
   absent: "Left out",
   unclear: "Unclear",
 };
-const empty = { verdict: "unreviewed" as const, note: "" };
+const empty: NonNullable<Answer["review"]> = { verdict: "unreviewed", note: "" };
 
 export function Grade({ answer }: { answer: Answer }) {
   const review = answer.review ?? empty;
   return (
     <div className="answer-review">
-      <strong>Review · {verdicts[review.verdict]}</strong>
+      <strong>
+        Review · {verdicts[review.verdict]}
+        {review.position && " · Position #" + review.position}
+      </strong>
       {review.note && <p>{review.note}</p>}
     </div>
   );
@@ -59,7 +62,7 @@ export function ReviewButton({ answer, update, busy }: { answer: Answer; update:
               How did the assistant treat {answer.brand}?
               <select
                 value={review.verdict}
-                onChange={(e) => edit({ ...review, verdict: e.target.value as Verdict })}
+                onChange={(e) => edit({ ...review, verdict: e.target.value as Verdict, position: undefined })}
               >
                 {Object.entries(verdicts).map(([v, label]) => (
                   <option key={v} value={v}>
@@ -69,6 +72,26 @@ export function ReviewButton({ answer, update, busy }: { answer: Answer; update:
               </select>
               <span>Choose “Recommended” only when the assistant suggests the buyer choose the product.</span>
             </label>
+            {review.verdict === "recommended" && (
+              <label>
+                Shortlist position <small>optional</small>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={review.position ?? ""}
+                  onChange={(e) =>
+                    edit({ ...review, position: e.target.value === "" ? undefined : Number(e.target.value) })
+                  }
+                  placeholder="1 means first choice"
+                />
+                <span>
+                  Only enter a position if the answer explicitly ranks its picks. Leave it blank for an
+                  unordered list.
+                </span>
+              </label>
+            )}
             <label>
               Notes <small>optional</small>
               <textarea
@@ -130,7 +153,8 @@ function DiscoveryGroup({ group, report }: { group: Group; report: Report }) {
           {brand} · {engine}
         </h3>
         <span className="sl-small">
-          {samples} {samples === 1 ? "reply" : "replies"} · {mode === "web" ? "API search" : "Imported"} ·{" "}
+          {samples} {samples === 1 ? "reply" : "replies"} ·{" "}
+          {mode === "web" ? (group.search_setting === "off" ? "API" : "API search") : "Imported"} ·{" "}
           {roundName(report, group.round_id)} · {searchLabel(group.search_setting)}
           {group.context && " · " + group.context}
         </span>

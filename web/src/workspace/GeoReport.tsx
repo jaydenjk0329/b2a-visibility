@@ -962,7 +962,7 @@ export function Geo(props: GeoProps) {
     panel?.scrollIntoView({ block: "start" });
   }
   const latest = latestRound(report);
-  const round = report.rounds.find((r) => r.id === collection) ?? latest;
+  const round = report.rounds.find((r) => r.id === collection) ?? report.rounds[report.rounds.length - 1];
   const current = latest === round;
   const options = report.metrics.groups.filter((g) => g.round_id === round.id);
   const group = options.find((g) => g.key === key) ?? options[0];
@@ -1026,6 +1026,10 @@ export function Geo(props: GeoProps) {
   const focus = shown[0];
   const shortcuts = (
     <div className="sl-actions geo-shortcuts">
+      <a className="sl-link" href={reportLink(report.id, "monitor")}>
+        <ChartNoAxesCombined size={16} /> Daily monitor
+        {report.trends.unread > 0 ? " · " + report.trends.unread + " unread" : ""}
+      </a>
       {report.url && (!report.demo || !!report.outcomes?.length) && (
         <button className="sl-link" onClick={() => showOutcomes(true)}>
           <ChartNoAxesCombined size={16} />
@@ -1100,9 +1104,15 @@ export function Geo(props: GeoProps) {
                 </button>
               </>
             )}
-            {!current && (
-              <button className="sl-btn" onClick={active}>
-                Back to active round <ArrowRight size={15} />
+            {!current && !(report.demo && round.scheduled) && (
+              <button
+                className="sl-btn"
+                onClick={() => {
+                  active();
+                  selectRound(latest.id);
+                }}
+              >
+                {round.scheduled ? "Manual tests" : "Back to active round"} <ArrowRight size={15} />
               </button>
             )}
           </div>
@@ -1336,6 +1346,7 @@ export function Geo(props: GeoProps) {
             close={() => {
               test(undefined);
               active();
+              selectRound(latest.id);
             }}
           />
         )}

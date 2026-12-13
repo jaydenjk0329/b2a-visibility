@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -11,8 +13,23 @@ from b2a import agent, personas, scan as scanner, sim
 from b2a.models import shoppers
 from b2a.presets import PRESETS
 
-app = FastAPI(title="Shortlist")
+from b2a.visibility.monitor import lifespan as monitor_lifespan
+
+app = FastAPI(title="Shortlist", lifespan=monitor_lifespan)
 DEV_ORIGINS = ("http://localhost:4621", "http://127.0.0.1:4621")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_failure(request: Request, exc: RequestValidationError):
+    # The default error body includes the submitted value, sometimes an entire
+    # order export. Return only the validation message for these two endpoints.
+    if request.url.path.startswith("/api/visibility/audits/") and request.url.path.endswith(
+        ("/revenue", "/revenue/preview")
+    ):
+        error = exc.errors()[0]
+        message = error["msg"] if error["type"] == "value_error" else "Check the dates, currency and order file."
+        return JSONResponse({"detail": message.removeprefix("Value error, ")}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.middleware("http")
@@ -105,7 +122,6 @@ def lessons():
 
 # ---------- customer simulation (personas browse the real product) ----------
 from fastapi.responses import FileResponse
-from pathlib import Path
 from b2a.visibility import storage as audits
 from b2a.visibility.api import router as visibility_router
 from b2a.visibility.network import InvalidURL, normalize_url

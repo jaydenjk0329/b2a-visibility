@@ -132,6 +132,20 @@ export function Method({ settings }: { settings: Settings }) {
           </p>
         </details>
         <details>
+          <summary>How does the daily monitor compare results?</summary>
+          <p>
+            Use <a href={reportLink("monitor-example", "monitor")}>the fictional daily monitor</a> to compare
+            up to 30 matched rounds. Each buyer question has equal weight. Manual tests, scheduled tests,
+            different question sets and different models have their own charts. A missing source list or an
+            ungraded answer can leave a gap in a rate.
+          </p>
+          <p>
+            Review both replies behind an alert. A change in answers alone can’t show what caused it. AI
+            referral revenue comes from your order export, using the recorded session source and landing page.
+            It’s independent of mentions, citations and model filters.
+          </p>
+        </details>
+        <details>
           <summary>What gets stored or shared?</summary>
           <p>
             This single-user workspace saves reports, draft copy, URLs, answers, labels, edits and manually
@@ -140,11 +154,15 @@ export function Method({ settings }: { settings: Settings }) {
           </p>
           <p>
             A page audit contacts the sites you enter. An optional Research scan reads linked pages and
-            selected competitors or reviews. A live answer test sends each chosen question to OpenAI or
-            Perplexity. An AI review sends your buyer context and selected excerpts, including draft text, to
-            OpenAI. Standalone rules and catalog previews are excluded from saved history. Shopper tests can
-            send copy, instructions, screenshots and site content to model providers and store their own logs.
-            Configure provider keys on the server. Usage may incur charges.
+            selected competitors or reviews. A live answer test sends the chosen question to the selected API.
+            OpenAI, Perplexity and Claude use web search. Gemini runs without search. A daily schedule can
+            keep sending questions while this tab is closed, up to your approved limit. Pause it under
+            Monitor. Order imports are processed locally on this server. Only daily source totals, period
+            details and order fingerprints are saved. An AI review sends your buyer context and selected
+            excerpts, including draft text, to OpenAI. Standalone rules and catalog previews are excluded from
+            saved history. Shopper tests can send copy, instructions, screenshots and site content to model
+            providers and store their own logs. Configure provider keys on the server. Usage may incur
+            charges.
           </p>
         </details>
       </section>

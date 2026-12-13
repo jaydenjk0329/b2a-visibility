@@ -1,4 +1,4 @@
-import { Fragment, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -149,13 +149,14 @@ export function AddAnswer({
               }}
             >
               <Globe2 size={16} />
-              Web search
+              {available.includes("gemini") ? "API request" : "Web search"}
             </button>
           </div>
           {web && !available.length && (
             <Notice>
-              Set <code>OPENAI_API_KEY</code> or <code>PERPLEXITY_API_KEY</code> on the server and restart it
-              to enable web search. You can paste an answer from any assistant now.
+              For paid tests, set <code>OPENAI_API_KEY</code>, <code>PERPLEXITY_API_KEY</code>,
+              <code>ANTHROPIC_API_KEY</code> or <code>GOOGLE_API_KEY</code> on the server and restart. You can
+              paste an answer now.
             </Notice>
           )}
           {web && available.length > 0 && (
@@ -326,8 +327,11 @@ export function AddAnswer({
           </label>
           {web && available.length > 0 && (
             <Notice>
-              Runs a paid {providerLabel[provider]} API request with the exact question above. The model may
-              make several searches. Results can differ from the consumer app.
+              Runs a paid {providerLabel[provider]} API request with the exact question above.{" "}
+              {provider === "gemini"
+                ? "This measures brand mentions and reviewed recommendations without search. Generated URLs do not count as citations."
+                : "The model may make several searches."}{" "}
+              Results can differ from the consumer app.
             </Notice>
           )}
           {error && <Notice error>{error}</Notice>}
@@ -343,7 +347,15 @@ export function AddAnswer({
               ) : (
                 <BookmarkPlus size={16} />
               )}
-              {busy ? (web ? "Searching…" : "Saving…") : web ? "Run paid search" : "Save answer"}
+              {busy
+                ? web
+                  ? "Requesting…"
+                  : "Saving…"
+                : web
+                  ? provider === "gemini"
+                    ? "Run paid request"
+                    : "Run paid search"
+                  : "Save answer"}
             </button>
           </div>
         </fieldset>
@@ -474,11 +486,13 @@ export function AnswerResult({ answer: a }: { answer: Answer }) {
       <StatusPill
         status={a.cited ? "pass" : "unknown"}
         text={
-          a.cited === null
-            ? "Link unknown"
-            : a.cited
-              ? "Site cited" + (a.destination ? " · " + pageGroups[a.destination] : "")
-              : "Site not cited"
+          a.provider === "gemini" && a.search_setting === "off"
+            ? "Citations not measured"
+            : a.cited === null
+              ? "Link unknown"
+              : a.cited
+                ? "Site cited" + (a.destination ? " · " + pageGroups[a.destination] : "")
+                : "Site not cited"
         }
       />
       {!!a.primed_competitors?.length && <StatusPill status="partial" text="Competitor in question" />}
@@ -487,13 +501,32 @@ export function AnswerResult({ answer: a }: { answer: Answer }) {
   );
 }
 
+function inspectRound(report: Report, round: string) {
+  if (!round) return report;
+  const answers = report.answers.filter((a) => (a.round_id ?? "baseline") === round);
+  const groups = report.metrics.groups.filter((g) => g.round_id === round);
+  const selected = new Set(answers.map((a) => a.id));
+  const excluded = answers.length - groups.reduce((n, g) => n + g.samples, 0);
+  const overlap = report.metrics.overlap?.filter(
+    (pair) => selected.has(pair.left) && selected.has(pair.right)
+  );
+  return { ...report, answers, metrics: { groups, excluded, overlap } };
+}
+
 export function Answers(props: Props & { previous?: Report }) {
   const { report, settings, update, busy, previous } = props;
   const [add, setAdd] = useState<Intent | Answer | Seed>();
   const [remove, setRemove] = useState<Answer>();
   const [failure, setFailure] = useState("");
   const prompts = questions(report);
-  const all = report.answers;
+  const [filter, inspect] = useState("");
+  const rounds = new Set(report.answers.map((a) => a.round_id ?? "baseline"));
+  const byRound = rounds.size > 1 && (report.answers.length > 40 || report.monitor_runs?.length);
+  const newest = report.answers[0]?.round_id ?? "baseline";
+  useEffect(() => inspect(""), [newest]);
+  const selected = byRound ? (rounds.has(filter) ? filter : newest) : "";
+  const subset = inspectRound(report, selected);
+  const all = subset.answers;
   async function discard() {
     try {
       await update(`answers/${remove!.id}`, undefined, "DELETE");
@@ -527,7 +560,7 @@ export function Answers(props: Props & { previous?: Report }) {
       )}
       <Benchmark {...props} test={setAdd} />
       {!report.demo && previous?.answers.length && report.url && report.url === previous.url ? (
-        <PreviousAnswers previous={previous} answers={all} repeat={setAdd} />
+        <PreviousAnswers previous={previous} answers={report.answers} repeat={setAdd} />
       ) : null}
       {!report.benchmark && (
         <div className="sl-grid2">
@@ -552,7 +585,29 @@ export function Answers(props: Props & { previous?: Report }) {
           ))}
         </div>
       )}
-      <Observations report={report} />
+      {!!byRound && (
+        <div className="sl-card sl-stack">
+          <label>
+            Answer history
+            <select value={selected} onChange={(e) => inspect(e.target.value)}>
+              {[...report.rounds]
+                .reverse()
+                .filter((r) => rounds.has(r.id))
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                    {r.scheduled ? " · Daily" : " · Manual"}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <p className="sl-small">
+            Showing {all.length} of {report.answers.length} replies. The answers CSV and printed report
+            include all rounds.
+          </p>
+        </div>
+      )}
+      <Observations report={subset} />
       {!!all.length && (
         <section className="sl-stack">
           <div className="sl-between">
@@ -571,7 +626,7 @@ export function Answers(props: Props & { previous?: Report }) {
                     {a.mode === "import" && " · " + searchLabel(a.search_setting)}
                     {a.context && " · " + a.context}
                     {!report.demo &&
-                      ` · ${a.mode === "web" ? "API web search" : "Pasted"} · ${dateText(a.created_at)}`}
+                      ` · ${a.mode === "web" ? (a.search_setting === "off" ? "API · Search off" : "API web search") : "Pasted"} · ${dateText(a.created_at)}`}
                   </span>
                   <ChevronDown size={18} className="chev" />
                 </div>
@@ -631,6 +686,12 @@ export function Answers(props: Props & { previous?: Report }) {
       {remove && (
         <Modal title="Remove this answer?" busy={busy} close={() => setRemove(undefined)}>
           <p>The saved response from {remove.engine} and its sources will be deleted.</p>
+          {remove.monitor_run && (
+            <Notice>
+              This will exclude the entire daily run from trend comparisons. Other saved replies will still be
+              available in run history.
+            </Notice>
+          )}
           {(remove.experiment || remove.organic || !!remove.trials?.length) && (
             <p>
               This also removes its proposed change, saved comparisons and any paired replies. Export the

@@ -120,7 +120,7 @@ export function App() {
   return (
     <>
       <div className="workspace">
-        <Header page={key === "audit" && tab === "geo" ? "geo" : key} />
+        <Header page={key === "audit" && (tab === "geo" || tab === "monitor") ? "geo" : key} />
       </div>
       <main className={legacy ? "legacy-view" : "workspace sl-main"}>
         <Suspense fallback={<Loading />}>{content()}</Suspense>

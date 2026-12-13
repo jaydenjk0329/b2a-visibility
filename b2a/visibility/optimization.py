@@ -109,6 +109,46 @@ def _needs(report: dict, prompt: str):
     return original, rows
 
 
+def page_fix(report: dict, prompt: str) -> dict | None:
+    """Offer a specific test from the audited copy, never from a model's claims."""
+    if report.get("warning") or not report.get("passages"):
+        return None
+    _, needs = _needs(report, prompt)
+    if not needs:
+        return None
+
+    def specific(need):
+        return bool(_NUMBER.search(need["label"])) or " " in need["label"]
+
+    def order(need):
+        priority = {"conflict": 0, "review": 1, "missing": 2, "found": 3}
+        return (
+            need["state"] != "conflict",
+            not specific(need),
+            priority.get(need["state"], 4),
+            not need.get("quote"),
+        )
+
+    focus = min(needs, key=order)
+    topic = "“" + focus["label"] + "”"
+    quote = focus.get("quote")
+    if focus["state"] == "conflict":
+        action = f"Check the conflict with {topic}. State the actual limit next to the offer and flag any exceptions."
+    elif not specific(focus):
+        return None
+    elif focus["state"] == "review":
+        action = f"Verify the terms for {topic}. Put the eligibility conditions beside the claim."
+    elif focus["state"] == "missing":
+        action = f"Check whether {topic} applies to this product. If verified, add the exact detail and its limits beside the offer."
+    else:
+        action = f"Test placing the evidence for {topic} next to the price and variant it covers. Verify the terms before publishing."
+    # A formatted price comparison is an assessment. Only quote original copy.
+    return {
+        "action": action,
+        "quote": quote if quote and any(quote in line for line in report["passages"]) else "",
+    }
+
+
 def opportunity(report: dict, answer: dict) -> dict:
     original, needs = _needs(report, answer["prompt"])
     if any(n["state"] == "conflict" for n in needs):

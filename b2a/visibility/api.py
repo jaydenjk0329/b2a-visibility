@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from threading import BoundedSemaphore
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import (
     answers,
@@ -14,17 +14,22 @@ from . import (
     demand,
     geo,
     identity,
+    monitor,
     optimization,
     outcomes,
+    providers,
     rankings,
     research,
+    revenue,
     robots,
     storage,
     trials,
+    trends,
 )
 from .audit import Brief, audit
 from .example import example, geo_example
 from .feed import FeedRow
+from .monitor_example import monitor_example
 from .network import InvalidURL, ReadError
 from .sources import SOURCES
 
@@ -43,15 +48,9 @@ def _capacity():
 
 
 def _present(report):
-    projected = geo.destinations(
-        identity.project(report["answers"], report.get("identity")), report.get("url", "")
-    )
-    return {
-        **report,
+    result = {
+        **trends.project(report),
         "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
-        "answers": projected,
-        "metrics": benchmark.metrics(projected, report.get("source_notes")),
-        "rounds": geo.rounds(report),
         "coverage_version": geo.key(
             [
                 report.get("benchmark"),
@@ -63,6 +62,8 @@ def _present(report):
         "question_flags": identity.question_flags(report),
         "suggested_questions": benchmark.suggestions(report),
     }
+    result.pop("_order_keys", None)
+    return result
 
 
 def _required(report):
@@ -80,11 +81,10 @@ def settings():
     return {
         "sources": SOURCES,
         "web_search": bool(os.getenv("OPENAI_API_KEY", "").strip()),
-        "providers": [
-            name
-            for name, key in (("openai", "OPENAI_API_KEY"), ("perplexity", "PERPLEXITY_API_KEY"))
-            if os.getenv(key, "").strip()
-        ],
+        "providers": providers.connected(),
+        "provider_models": providers.models(),
+        "monitor_daily_limit": monitor.daily_limit(),
+        "revenue_currencies": revenue.CURRENCIES,
         "shoppers": bool(os.getenv("ANTHROPIC_API_KEY")),
     }
 
@@ -158,6 +158,8 @@ def start_geo(body: benchmark.Project):
 
 @router.get("/audits/{audit_id}")
 def report(audit_id: str):
+    if audit_id == "monitor-example":
+        return _present(monitor_example())
     if audit_id == "geo-example":
         return _present(geo_example())
     if audit_id in {"example", "example-revised"}:
@@ -216,13 +218,9 @@ def attach(audit_id: str, body: answers.ImportAnswer):
 def search(audit_id: str, body: answers.SearchQuestion):
     with _capacity():
         try:
-            if body.provider == "perplexity":
-                from .perplexity import live_answer
-            else:
-                live_answer = answers.live_answer
             original = _saved(audit_id)
             _check_peers(original, [body.model_dump()])
-            return _add(original, [live_answer(body, original["url"])])
+            return _add(original, [providers.collect(body, original["url"])])
         except answers.SearchUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
 
@@ -241,7 +239,7 @@ def delete_answer(audit_id: str, answer_id: str):
 @router.put("/audits/{audit_id}/answers/{answer_id}/review")
 def review_answer(audit_id: str, answer_id: str, body: answers.AnswerReview):
     def review(report):
-        _answer(report, answer_id)["review"] = body.model_dump()
+        _answer(report, answer_id)["review"] = body.model_dump(exclude_none=True)
 
     return _required(storage.update(audit_id, review))
 
@@ -309,8 +307,61 @@ def plan(audit_id: str, body: benchmark.Plan):
     def store(report):
         _check_peers(report, [body.model_dump()])
         report["benchmark"] = body.model_dump()
+        monitor.pause_if_changed(report)
 
     return _required(storage.update(audit_id, store))
+
+
+class AlertRead(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    read: bool
+
+
+@router.put("/audits/{audit_id}/monitor/alerts")
+def mark_alerts(audit_id: str, body: AlertRead):
+    def save(report):
+        current = trends.project(report, details=False)["trends"]
+        known = {a["id"] for s in current["series"] for a in s["alerts"]}
+        if set(body.ids) - known:
+            raise HTTPException(409, "These alerts have changed. Refresh the project.")
+        previous = set(report.get("monitor_read", [])) & known
+        report["monitor_read"] = sorted(
+            previous.union(body.ids) if body.read else previous.difference(body.ids)
+        )
+
+    return _required(storage.update(audit_id, save))
+
+
+@router.get("/audits/{audit_id}/monitor/status")
+def monitor_status(audit_id: str):
+    row = storage.summary(audit_id)
+    if not row:
+        raise HTTPException(404, "This project is unavailable.")
+    return row.get("monitor", {})
+
+
+@router.post("/audits/{audit_id}/monitor/preview")
+def preview_schedule(audit_id: str, body: monitor.Draft):
+    original = storage.get(audit_id)
+    if original is None:
+        raise HTTPException(404, "This report is unavailable.")
+    try:
+        return monitor.preview(original, body, monitor.now())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.put("/audits/{audit_id}/monitor")
+def activate_schedule(audit_id: str, body: monitor.Approval):
+    try:
+        return _required(storage.update(audit_id, lambda r: monitor.activate(r, body, monitor.now())))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/monitor/pause")
+def pause_schedule(audit_id: str):
+    return _required(storage.update(audit_id, lambda r: monitor.pause(r, monitor.now())))
 
 
 @router.post("/audits/{audit_id}/import")
@@ -357,6 +408,30 @@ def delete_demand(audit_id: str, scope: str, record_id: str):
         return _required(storage.update(audit_id, lambda r: demand.remove(r, scope, record_id)))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/revenue/preview")
+def preview_orders(audit_id: str, body: revenue.File):
+    raw = storage.get(audit_id)
+    if not raw:
+        raise HTTPException(404, "This project is unavailable.")
+    try:
+        return revenue.preview(raw, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/revenue", status_code=201)
+def save_orders(audit_id: str, body: revenue.Save):
+    try:
+        return _required(storage.update(audit_id, lambda r: revenue.save(r, body)))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/audits/{audit_id}/revenue/{batch}")
+def delete_orders(audit_id: str, batch: str):
+    return _required(storage.update(audit_id, lambda r: revenue.remove(r, batch)))
 
 
 @router.post("/audits/{audit_id}/outcomes/preview")
@@ -407,8 +482,12 @@ def preview_identity(audit_id: str, body: identity.Profile):
 
 @router.put("/audits/{audit_id}/identity")
 def save_identity(audit_id: str, body: identity.Apply):
+    def save(r):
+        identity.apply(r, body)
+        monitor.pause_if_changed(r)
+
     try:
-        return _required(storage.update(audit_id, lambda r: identity.apply(r, body)))
+        return _required(storage.update(audit_id, save))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

@@ -2,7 +2,7 @@
 
 **See which brands AI assistants recommend, which sources they cite and where buyers pass you over.** Shortlist is a private workspace for generative engine optimization (GEO). Start with a public URL or draft, record real answers, check competing sources, test a supported change and repeat the same buyer questions.
 
-[![Fictional GEO report for a commuter backpack, showing mentions, citations, reviewed recommendations and competitor-only replies](docs/media/geo.png)](docs/geo.md)
+[![Fictional daily visibility monitor for a commuter backpack, showing competitor trends, a lost recommendation and AI referral orders](docs/media/monitor.png)](docs/monitoring.md)
 
 ## Try it locally
 
@@ -12,9 +12,15 @@ With Docker and a current Docker Compose plugin, run the following from the repo
 docker compose up --build
 ```
 
-Open [GEO projects](http://127.0.0.1:4620/#geo), the [fictional GEO walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo), the [page audit example](http://127.0.0.1:4620/#audit=example) or the [robots.txt checker](http://127.0.0.1:4620/#robots). The first build downloads Chromium. Page audits, research scans, rule previews, drafts, answer imports, comparisons and feed validation all work without a model key.
+Open [GEO projects](http://127.0.0.1:4620/#geo), the [seven-day monitor](http://127.0.0.1:4620/#audit=monitor-example&tab=monitor), the [fictional GEO walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo), the [page audit example](http://127.0.0.1:4620/#audit=example) or the [robots.txt checker](http://127.0.0.1:4620/#robots). The first build downloads Chromium. Page audits, research scans, rule previews, drafts, answer imports, comparisons and feed validation all work without a model key.
 
 **Keep this workspace private.** It has a single shared history and no sign-in. The supplied Compose configuration binds to loopback. [Running and backing up Shortlist](docs/DEPLOY.md) covers private access, data retention and optional providers.
+
+## Monitor AI visibility
+
+Open **Monitor** in a saved project. Compare matched questions over time, see which competitors gained mentions and trace each citation to the original reply. In-app alerts flag losses, lower reviewed shortlist positions and objections. **Page fixes** prioritizes lost recommendations and shows relevant evidence from the saved page. You can build manual trends without any model keys.
+
+The [daily monitoring guide](docs/monitoring.md) explains optional scheduled API runs, request limits, pause and recovery. **Revenue** accepts a reviewed CSV or TSV of paid orders with an AI session source and matching landing page. It subtracts refunds and keeps currencies separate. The fictional walkthrough uses 84 replies and two weeks of sample orders.
 
 ## Measure real answers
 
@@ -63,13 +69,15 @@ Create a local `.env` from [the example](.env.example) only if needed. Restart t
 | --- | --- |
 | `OPENAI_API_KEY` | Paid [web searches](https://developers.openai.com/api/docs/guides/tools-web-search/) and optional [structured reviews](https://developers.openai.com/api/docs/guides/structured-outputs/). Choose a search model with `VISIBILITY_MODEL` and optionally override the review model with `VISIBILITY_REVIEW_MODEL`. |
 | `PERPLEXITY_API_KEY` | Paid searches using the [Perplexity Agent API](https://docs.perplexity.ai/docs/agent-api/migrate-from-sonar/overview) with fast effort. |
-| `ANTHROPIC_API_KEY` | Shopper casting, browsing and analysis, including the existing panel, replay and retest workflow. |
+| `ANTHROPIC_API_KEY` | [Claude web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) with optional `VISIBILITY_CLAUDE_MODEL`. Also enables shopper casting, browsing and analysis. |
+| `GOOGLE_API_KEY` | Gemini API answers with search off. Override the model with `VISIBILITY_GEMINI_MODEL`. No Gemini citation tracking. |
+| `SHORTLIST_MONITOR_DAILY_LIMIT` | Maximum scheduled API requests across all projects per UTC date, default 96. Set `SHORTLIST_MONITOR_DISABLED=1` and restart to disable daily collection. |
 | `GOOGLE_API_KEY` or `OPENAI_API_KEY` with Anthropic | Additional model families during shopper tests. A single test can make many billable calls. |
 | `MONGODB_URI` | Optional external storage for the simulation engine. Audit history stays in local SQLite. |
 
-The search providers receive only the question text as user content. A set can run up to 24 paid requests per confirmation. Each request may use multiple searches. A stopped or failed run retains earlier answers. The optional AI review sends selected excerpts, titles, brand, category and the buyer request. It can include unpublished copy. Check the quoted text and interpretation yourself.
+The answer providers receive only the question text as user content. A manual set allows up to 24 paid requests per confirmation. A daily schedule needs its own explicit approval for up to 24 requests per day for 1 to 30 days. Keep the server running for daily monitoring. Each request may use multiple searches. A stopped or failed run retains earlier answers. The optional AI review sends selected excerpts, titles, brand, category and the buyer request. It can include unpublished copy. Check the quoted text and interpretation yourself.
 
-Public audits and research scans contact the selected sites. A draft audit and answer import need no external service. Keep secrets, private URLs and personal data out of inputs. Shopper tests can send site text, screenshots, drafts and instructions to the configured providers. They cannot place a real order. A simulated decision is a lead for user research.
+Public audits and research scans contact the selected sites. A draft audit and answer import need no external service. Keep secrets, private URLs and personal data out of inputs. Order files should contain only the template columns with opaque order keys. Shopper tests can send site text, screenshots, drafts and instructions to the configured providers. They cannot place a real order. A simulated decision is a lead for user research.
 
 ## Run from source
 

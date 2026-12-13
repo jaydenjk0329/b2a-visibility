@@ -2,8 +2,19 @@ import type { GeoData } from "./geo";
 import type { Answer, Check, Report } from "./model";
 
 export type Role = "site" | "source" | "competitor";
-export type Provider = "openai" | "perplexity";
-export const providerLabel: Record<Provider, string> = { openai: "OpenAI", perplexity: "Perplexity" };
+export type Provider = "openai" | "perplexity" | "claude" | "gemini";
+export const providerLabel: Record<Provider, string> = {
+  openai: "OpenAI",
+  perplexity: "Perplexity",
+  claude: "Claude",
+  gemini: "Gemini · search off",
+};
+export const providerKeys: Record<Provider, string> = {
+  openai: "OPENAI_API_KEY",
+  perplexity: "PERPLEXITY_API_KEY",
+  claude: "ANTHROPIC_API_KEY",
+  gemini: "GOOGLE_API_KEY",
+};
 export type Claim = { kind: string; quote: string; reason: string };
 export type Targets = { site_pages: number; competitors: string[]; sources: string[] };
 export interface PageReading {

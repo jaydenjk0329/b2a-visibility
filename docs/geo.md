@@ -2,14 +2,16 @@
 
 Open [GEO projects](http://127.0.0.1:4620/#geo) to create a project or pick any saved audit. The [walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo) contains fictional replies from two illustrative models, two rounds and one proposed edit. Those records are read-only and never enter your history.
 
+The [daily monitor](monitoring.md) adds provider schedules, a competitor chart, URL history, in-app alerts and order imports. Open the [fictional week](http://127.0.0.1:4620/#audit=monitor-example&tab=monitor) to follow a lost recommendation back to the two replies.
+
 ## Collect a baseline
 
 1. Choose the page you want an assistant to cite, your exact brand, a generic category and up to five competitors. A draft works for brand research. It has no official domain, so it can’t measure site citations.
 2. Edit the generated question set. Include a broad category question, an actual buyer request and a comparison. Put market, language, budget and buyer constraints in the question where appropriate. Segment labels are for analysis only.
 3. Copy a question into a fresh assistant conversation. Record the exact model, search setting and relevant test context. Paste the answer, including inline links and any citations that didn’t copy. Remove personal information. Keep the same labels for future repeats.
-4. Review the original reply. A brand name can appear in a warning, a comparison or a recommendation. Assign the verdict yourself. Review omissions as well as positive replies to avoid selecting only favorable cases.
+4. Review the original reply. A brand name can appear in a warning, a comparison or a recommendation. Assign the verdict yourself. If the reply explicitly ranks the recommended options, record the brand’s **Shortlist position**. Leave unordered lists blank. Review omissions as well as positive replies to avoid selecting only favorable cases.
 
-You can also run explicitly approved paid searches with configured providers. An API search and a consumer assistant session are different collection methods. Creating a question set, importing answers and reviewing them never starts a paid request.
+You can also run explicitly approved paid tests. OpenAI, Perplexity and Claude use web search. Gemini runs with search off and supplies no verified citations. An API search and a consumer assistant session are different collection methods. Creating a question set, importing answers and reviewing them never starts a paid request.
 
 **Run question set** preselects only discovery questions. Check the reason beside any unchecked question. If a buyer names your brand, an alias, a competing brand or an official site, the reply can still help you study that comparison. You can select it or an **Other** question deliberately. The confirmation counts the extra paid requests, including repeats across providers. These replies stay available under **Answers** and do not enter discovery rates.
 
@@ -119,7 +121,7 @@ After publishing through your own process, rerun the original URL to check the p
 
 The headline rates give every reply equal weight. A matched comparison first calculates a rate within each exact question, intent and segment. It then gives those questions equal weight, using only pairs with eligible data for the measure in both rounds. If one question is repeated more often than another, the two summaries can differ. Inspect raw counts, changes in cited domains and market context. A change in a small sample cannot establish cause.
 
-**Export GEO** saves the selected group with evidence and matched counts as plain text. **Print / PDF** uses the selected view. **Answers CSV** includes raw observations across rounds. **JSON** includes the whole report. Exports can contain private data. Keep the workspace and files private.
+**Export GEO** saves the selected group with evidence and matched counts as plain text. **Print / PDF** uses the selected view. **Answers CSV** includes raw observations across rounds. **JSON** includes the answer history and site outcomes. The separate **Export revenue** action covers AI referral order totals. Exports can contain private data. Keep the workspace and files private.
 
 ## Compare search and referral outcomes
 
@@ -136,6 +138,6 @@ Use **Enter totals** or **CSV or TSV**. For a file, use an English header row, U
 
 **Preview period** recalculates rates from counts. Verify the report type, dates, filters, target and totals, then save. **Compare periods** offers earlier, non-overlapping periods of equal duration for the same target, report and labels. A previous audit of the same URL can supply the baseline. A dash indicates an unavailable value. A rate change uses percentage points. A topic can suggest a buyer question for an evidence check, but the group does not reveal the original search phrase or which page was cited.
 
-Only submit aggregate data you have permission to use. The local API reads the submitted file for preview and validation. It stores the selected totals, scope, dates and labels. Avoid uploading raw event logs or personal information. **Export periods** saves this audit’s records as CSV. GEO text and print omit them unless you check **Include all saved periods**. Full JSON backups include them.
+Only submit aggregate data you have permission to use. The local API reads the submitted file for preview and validation. It stores the selected totals, scope, dates and labels. Avoid uploading raw event logs or personal information. **Export periods** saves this audit’s records as CSV. GEO text and print omit them unless you check **Include all saved periods**. Report JSON includes these site outcome periods. [Imported order revenue](monitoring.md#attribute-revenue-to-recorded-ai-referrals) is exported separately.
 
 These are owner-reported observations. Shortlist does not connect to a Google account, install tracking or verify a purchase. An increase in referred sessions after an edit can have many causes, including a new promotion, changed tracking or seasonal demand. Check the original analytics before drawing conclusions.

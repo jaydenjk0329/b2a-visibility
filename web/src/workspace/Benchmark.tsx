@@ -78,6 +78,7 @@ function exportAnswers(report: Report) {
       "audited_url",
       "page_link_status",
       "matching_citations",
+      "reviewed_shortlist_position",
     ],
   ];
   for (const a of report.answers) {
@@ -119,6 +120,7 @@ function exportAnswers(report: Report) {
       report.url,
       a.destination,
       a.page_links?.join(" | "),
+      a.review?.position,
     ]);
   }
   download(
@@ -519,15 +521,16 @@ function RunDialog({ report, plan, settings, close, update }: DialogProps & { pl
     <Modal title="Run question set" close={close} busy={running} wide>
       {settings.providers.length === 0 ? (
         <Notice>
-          Set <code>OPENAI_API_KEY</code> or <code>PERPLEXITY_API_KEY</code> on the server and restart it. You
-          can paste or import answers without a key.
+          Set <code>OPENAI_API_KEY</code>, <code>PERPLEXITY_API_KEY</code>, <code>ANTHROPIC_API_KEY</code> or{" "}
+          <code>GOOGLE_API_KEY</code> on the server and restart it. You can paste or import answers without a
+          key.
         </Notice>
       ) : (
         <>
           {!started && (
             <>
               <fieldset className="benchmark-picks">
-                <legend>Search providers</legend>
+                <legend>API providers</legend>
                 <div className="sl-actions">
                   {settings.providers.map((p) => (
                     <label key={p}>
@@ -584,7 +587,11 @@ function RunDialog({ report, plan, settings, close, update }: DialogProps & { pl
                           : `${excluded} of ${total} requests won’t count toward discovery.`}{" "}
                       </strong>
                     )}
-                    Only the selected question text is sent. Each request may incur multiple search charges.
+                    Only the selected question text is sent.{" "}
+                    {providers.includes("gemini") &&
+                      "Gemini measures mentions without search or citation tracking. "}
+                    {providers.some((p) => p !== "gemini") &&
+                      "Web requests may incur multiple search charges. "}
                     API replies can differ from consumer apps.
                   </>
                 )}
@@ -631,7 +638,14 @@ function RunDialog({ report, plan, settings, close, update }: DialogProps & { pl
             )}
             {!started && (
               <button type="button" className="sl-btn primary" disabled={!total || total > 24} onClick={run}>
-                Run {total} paid {total === 1 ? "search" : "searches"}
+                Run {total} paid{" "}
+                {providers.includes("gemini")
+                  ? total === 1
+                    ? "request"
+                    : "requests"
+                  : total === 1
+                    ? "search"
+                    : "searches"}
               </button>
             )}
           </div>

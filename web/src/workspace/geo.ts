@@ -2,7 +2,13 @@ import { trialSummary, type TrialOptions } from "./trials";
 import { dateText, download, type Report, type Settings, type Update } from "./model";
 
 export type SearchSetting = "on" | "off" | "unknown";
-export type Round = { id: string; name: string; note: string; created_at: string | null };
+export type Round = {
+  scheduled?: boolean;
+  id: string;
+  name: string;
+  note: string;
+  created_at: string | null;
+};
 export type Totals = {
   samples: number;
   mentions: number;
@@ -149,7 +155,8 @@ export type GeoProps = {
   update: Update;
   busy: boolean;
 };
-export const latestRound = (r: Report) => r.rounds[r.rounds.length - 1];
+export const latestRound = (r: Report) =>
+  [...r.rounds].reverse().find((round) => !round.scheduled) ?? r.rounds[0];
 export const roundName = (r: Report, id?: string) =>
   r.rounds.find((x) => x.id === (id || "baseline"))?.name || "Baseline";
 export const searchLabel = (s?: SearchSetting) =>
@@ -285,6 +292,7 @@ export function exportGeo(
         const a = answers.get(id)!;
         return [
           "\n" + dateText(a.created_at) + " · " + (a.review?.verdict || "unreviewed"),
+          a.review?.position ? "Reviewed shortlist position · #" + a.review.position : undefined,
           a.review?.note,
           a.matched_aliases?.length ? "Also matched · " + a.matched_aliases.join(", ") : undefined,
           a.text,

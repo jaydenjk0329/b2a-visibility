@@ -32,7 +32,20 @@ class Round(BaseModel):
 def rounds(report: dict) -> list[dict]:
     """First round is implicit for reports created before rounds were supported."""
     base = {"id": FIRST, "name": "Baseline", "created_at": report["created_at"], "note": ""}
-    return [base, *report.get("geo_rounds", [])]
+    recorded = {a.get("round_id") for a in report.get("answers", [])}
+    automatic = [
+        {
+            "id": visit["id"],
+            "name": visit["name"],
+            "created_at": visit["started_at"],
+            "note": f"Daily monitor · {visit['saved']} of {visit['expected']} replies saved · {visit['status']}",
+            "scheduled": True,
+            "local_date": visit.get("local_date"),
+        }
+        for visit in report.get("monitor_runs", [])
+        if visit["id"] in recorded
+    ]
+    return [base, *sorted([*report.get("geo_rounds", []), *automatic], key=lambda r: r["created_at"])]
 
 
 def active(report: dict) -> str:
@@ -84,7 +97,7 @@ def counts(rows: list[dict]) -> dict:
     }
 
 
-def _document(url: str) -> tuple:
+def document_key(url: str) -> tuple:
     """Compare normalized document URLs. Preserve the exact path and variant query."""
     parts = urlsplit(url)
     keep = []
@@ -99,10 +112,10 @@ def destinations(rows: list[dict], url: str) -> list[dict]:
     """An observed target link settles a hit even if other citations are unresolved."""
     if not url:
         return rows
-    target = _document(url)
+    target = document_key(url)
     annotated = []
     for a in rows:
-        matching = [s["url"] for s in a["sources"] if _document(s["url"]) == target]
+        matching = [s["url"] for s in a["sources"] if document_key(s["url"]) == target]
         if matching:
             destination = "target"
         elif a["cited"] is None or a.get("citation_incomplete"):

@@ -1,3 +1,4 @@
+import type { Batch, MonitorStatus, Run, Schedule, Trends } from "./monitor";
 import type { Demand } from "./GeoDemand";
 import type { Outcome } from "./outcomes";
 import type { Trial } from "./trials";
@@ -59,9 +60,13 @@ export interface Settings {
   sources: Record<string, Source>;
   web_search: boolean;
   providers: Provider[];
+  monitor_daily_limit: number;
+  revenue_currencies: string[];
+  provider_models: Record<Provider, string>;
   shoppers: boolean;
 }
 export interface Answer {
+  monitor_run?: string;
   identity_key?: string;
   matched_aliases?: string[];
   prompted_by?: string[];
@@ -106,7 +111,7 @@ export interface Answer {
     group: "site" | "community" | "other";
   }[];
   queries: string[];
-  review?: { verdict: Verdict; note: string };
+  review?: { verdict: Verdict; note: string; position?: number };
 }
 export type Verdict = "unreviewed" | "recommended" | "considered" | "against" | "absent" | "unclear";
 export type Summary = Record<Status, number> & { score: number | null; assessed: number };
@@ -120,6 +125,7 @@ interface Snapshot {
   summary: Summary;
 }
 export interface Row extends Snapshot {
+  monitor?: MonitorStatus;
   brand?: string;
   tracked?: number;
   rounds?: number;
@@ -128,6 +134,10 @@ export interface Row extends Snapshot {
   completed: number;
 }
 export interface Report extends Snapshot {
+  monitor?: Schedule;
+  monitor_runs?: Run[];
+  trends: Trends;
+  revenue?: Batch[];
   outcomes?: Outcome[];
   demand?: Record<string, Demand>;
   rounds: Round[];

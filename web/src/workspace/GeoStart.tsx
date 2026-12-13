@@ -250,7 +250,7 @@ function Projects() {
       </div>
       <div className="sl-card">
         {rows.map((r) => (
-          <a className="geo-project-row" key={r.id} href={reportLink(r.id, "geo")}>
+          <a className="geo-project-row" key={r.id} href={reportLink(r.id, r.monitor ? "monitor" : "geo")}>
             <div>
               <h3>
                 {r.brand && r.brand !== r.title ? r.brand + " · " : ""}
@@ -258,6 +258,12 @@ function Projects() {
               </h3>
               <span className="sl-small">
                 {r.domain || "Draft"} · {dateText(r.created_at)}
+                {r.monitor && " · Monitor " + (r.monitor.running ? "running" : r.monitor.state)}
+                {!!r.monitor?.unread && (
+                  <strong className="geo-alert-count">
+                    {r.monitor.unread} unread {r.monitor.unread === 1 ? "alert" : "alerts"}
+                  </strong>
+                )}
               </span>
             </div>
             <span>
@@ -292,9 +298,12 @@ export default function GeoStart({ initialURL }: { initialURL: string }) {
             appears instead.
           </p>
           <Example />
+          <a className="sl-link geo-monitor-link" href={reportLink("monitor-example", "monitor")}>
+            Explore seven days of daily monitoring <ArrowRight size={16} />
+          </a>
           <p className="sl-small">
-            Paste replies from any assistant for free, or connect OpenAI or Perplexity to run paid searches.
-            Every result links back to an answer.
+            Paste replies from any assistant for free. Connect OpenAI, Perplexity or Claude for paid web
+            searches, or test Gemini with search off.
           </p>
         </section>
         <ProjectForm initialURL={initialURL} />

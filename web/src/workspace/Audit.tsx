@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +16,8 @@ import {
   RotateCcw,
   UsersRound,
 } from "lucide-react";
+import { GeoMonitor } from "./GeoMonitor";
+import type { MonitorStatus } from "./monitor";
 import { Geo } from "./GeoReport";
 import { Research } from "./Research";
 import { AuditForm } from "../Start";
@@ -225,6 +228,26 @@ function Sidebar({ report }: { report: Report }) {
   );
 }
 
+function PrintView({ report, settings }: { report: Report; settings: Settings }) {
+  // A month of daily replies can produce tens of thousands of print-only nodes.
+  const [printing, show] = useState(() => window.matchMedia("print").matches);
+  useEffect(() => {
+    const print = window.matchMedia("print");
+    const before = () => flushSync(() => show(true));
+    const after = () => show(false);
+    const changed = () => show(print.matches);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    print.addEventListener("change", changed);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+      print.removeEventListener("change", changed);
+    };
+  }, []);
+  return printing ? <Printable report={report} settings={settings} /> : null;
+}
+
 function Printable({ report: r, settings }: { report: Report; settings: Settings }) {
   return (
     <article className="print-only">
@@ -369,6 +392,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
   const tabs = [
     { id: "", name: "Overview" },
     { id: "geo", name: "GEO" },
+    { id: "monitor", name: "Monitor", badge: report.trends.unread },
     { id: "plan", name: "Action plan", short: "Fixes", badge: count },
     { id: "fit", name: "Buyer fit" },
     { id: "research", name: "Research" },
@@ -383,6 +407,56 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
     const link = nav.querySelector<HTMLElement>("[aria-current]");
     if (link) nav.scrollLeft = Math.max(0, link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2);
   }, [active]);
+
+  const wide = active === "geo" || active === "monitor";
+  const [syncError, setSyncError] = useState("");
+  const monitoring =
+    report.monitor?.state === "active" || report.monitor_runs?.some((r) => r.status === "running");
+  useEffect(() => {
+    if (active !== "monitor" || report.demo || busy || !monitoring) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    async function sync() {
+      try {
+        if (document.visibilityState === "visible") {
+          const status = await api<Partial<MonitorStatus>>(auditPath(id) + "/monitor/status", { signal });
+          if (status.changed !== report.monitor?.updated_at || status.state !== report.monitor?.state) {
+            const fresh = await api<Report>(auditPath(id), { signal });
+            if (!signal.aborted) setReport(fresh);
+          }
+          if (!signal.aborted) setSyncError("");
+        }
+      } catch (e) {
+        if (!signal.aborted) setSyncError(message(e));
+      } finally {
+        if (!signal.aborted) timer = window.setTimeout(sync, delay);
+      }
+    }
+    const next = report.monitor?.upcoming[0];
+    const delay =
+      next &&
+      Date.parse(next) > Date.now() + 30000 &&
+      !report.monitor_runs?.some((r) => r.status === "running")
+        ? 20000
+        : 4500;
+    timer = window.setTimeout(sync, delay);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [active, report, busy, id, monitoring]);
+  async function refresh() {
+    setBusy(true);
+    try {
+      setReport(await api<Report>(auditPath(id)));
+      setSyncError("");
+    } catch (e) {
+      setSyncError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const update: Update = async (path, body, method = "POST") => {
     setFailure("");
@@ -409,11 +483,11 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
   const edit = () => setRerun("edit");
   const common = { report, settings, busy, update, edit };
   return (
-    <div className={"sl-width sl-page report-page" + (active === "geo" ? " geo-active" : "")}>
+    <div className={"sl-width sl-page report-page" + (wide ? " geo-active" : "")}>
       <div className="sl-between report-actions no-print">
-        <a href={active === "geo" ? "#geo" : report.demo ? "#new" : "#history"} className="sl-link muted">
+        <a href={wide ? "#geo" : report.demo ? "#new" : "#history"} className="sl-link muted">
           <ArrowLeft size={16} />
-          {active === "geo" ? "GEO projects" : report.demo ? "New audit" : "Audit history"}
+          {wide ? "GEO projects" : report.demo ? "New audit" : "Audit history"}
         </a>
         <div className="sl-actions">
           <button className="sl-btn" onClick={() => window.print()}>
@@ -425,7 +499,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             onClick={() =>
               download(
                 `shortlist-${id}.json`,
-                JSON.stringify({ ...report, references: settings.sources }, null, 2),
+                JSON.stringify({ ...report, revenue: undefined, references: settings.sources }, null, 2),
                 "application/json"
               )
             }
@@ -433,7 +507,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             <Download size={16} />
             JSON
           </button>
-          {id === "geo-example" ? (
+          {id === "geo-example" || id === "monitor-example" ? (
             <a className="sl-btn primary" href="#geo">
               Track your brand <ArrowRight size={16} />
             </a>
@@ -513,9 +587,9 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             </select>
           </label>
         )}
-        {active !== "geo" && <Changes report={report} prior={compareLive ? live : prior} />}
+        {!wide && <Changes report={report} prior={compareLive ? live : prior} />}
         <div className="report-layout">
-          {active !== "geo" && <Sidebar report={report} />}
+          {!wide && <Sidebar report={report} />}
           <section className="sl-stack audit-report">
             <nav className="report-tabs" aria-label="Report sections" ref={tabsRef}>
               {tabs.map((t) => (
@@ -533,6 +607,8 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
               ))}
             </nav>
             {failure && <Notice error>{failure}</Notice>}
+            {active === "monitor" && syncError && <Notice error>{syncError}</Notice>}
+            {active === "monitor" && <GeoMonitor {...common} refresh={refresh} />}
             {active === "geo" && <Geo {...common} previous={compareLive ? live.data : prior.data} />}
             {active === "" && (
               <>
@@ -599,7 +675,7 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
           </section>
         </div>
       </div>
-      {active !== "geo" && <Printable report={report} settings={settings} />}
+      {!wide && <PrintView report={report} settings={settings} />}
       {rerun && (
         <Modal
           title={

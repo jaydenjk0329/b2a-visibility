@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
 import socket
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ from playwright.sync_api import expect, sync_playwright
 
 import server
 from b2a import sim
-from b2a.visibility import network, storage
+from b2a.visibility import answers, monitor, network, providers, storage
 
 pytestmark = pytest.mark.skipif(
     not (Path(__file__).parents[1] / "web/dist/index.html").is_file(),
@@ -49,6 +51,9 @@ def page(browser, tmp_path, monkeypatch):
     for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "PERPLEXITY_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(storage, "DATABASE", tmp_path / "test.sqlite")
+    monkeypatch.setattr(monitor, "POLL_SECONDS", 3600)  # Tests advance approved dates explicitly.
+    monkeypatch.setenv("SHORTLIST_MONITOR_DAILY_LIMIT", "96")
+    monkeypatch.setenv("SHORTLIST_MONITOR_DISABLED", "0")
     monkeypatch.setattr(sim, "SIMS", tmp_path / "sims")
 
     def fetch(url, **kwargs):
@@ -1617,3 +1622,344 @@ def test_preview_discovery_before_paid_requests_and_skip_ineligible_starters(pag
     no_overflow(pg)
     button(dialog, "Cancel").click()
     assert not calls and not pg.request.get(path).json()["answers"]
+
+
+def monitor_tab(pg, label):
+    pg.get_by_role("group", name="Monitor details").get_by_role(
+        "button", name=re.compile("^" + label)
+    ).click()
+
+
+def test_daily_monitor_walkthrough_charts_citations_revenue_and_print(page):
+    pg = page
+    link(pg, "Track AI visibility").click()
+    link(pg, "Explore seven days of daily monitoring").click()
+    expect(pg.get_by_role("heading", name="Visibility monitor")).to_be_visible()
+    expect(pg.locator(".mo-toolbar")).to_contain_text("Fictional data")
+    expect(pg.locator(".mo-legend strong")).to_have_text(["66.7%", "16.7%", "50%"])
+    expect(pg.locator(".mo-legend .mo-down")).to_have_text("-16.7 pp")
+    expect(pg.locator(".mo-point")).to_have_count(7)
+    expect(button(pg, "Schedule daily")).to_have_count(0)
+    for width in (320, 375, 390, 480, 535, 768, 970, 1024, 1250, 1440):
+        pg.set_viewport_size({"width": width, "height": 860})
+        no_overflow(pg)
+        assert pg.locator(".report-tabs").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        assert pg.locator(".mo-gridline span").last.evaluate("el=>el.offsetHeight<=16")
+    pg.locator(".mo-point").first.click()
+    expect(pg.locator(".mo-legend strong").first).to_have_text("50%")
+    pg.locator(".mo-point").first.press("End")
+    expect(pg.locator(".mo-point-info")).to_contain_text("Day 7")
+    pg.locator(".mo-point").last.press("Home")
+    expect(pg.locator(".mo-point-info")).to_contain_text("Day 1")
+    button(pg, "Next data point").click()
+    expect(pg.locator(".mo-point-info")).to_contain_text("Day 2")
+    pg.get_by_label("Trend metric").select_option("site")
+    expect(pg.locator(".mo-legend strong")).to_have_count(1)
+    button(pg, "View 6 replies").click()
+    expect(pg.locator(".geo-dialog-meta")).to_contain_text("Day 2")
+    expect(pg.get_by_label("Recorded reply").locator("option")).to_have_count(6)
+    pg.keyboard.press("Escape")
+    pg.get_by_label("Trend metric").select_option("recommended")
+    with pg.expect_download() as result:
+        button(pg, "Export trends").click()
+    contents = result.value.path().read_text()
+    assert "Fictional" in contents and "Junction mentions" in contents and "Day 7" in contents
+    assert "gross" not in contents.lower()
+    expect(pg.locator(".mo-issue").first).to_contain_text("Recommendation down")
+    button(pg.locator(".mo-issue").first, "Previous reply").click()
+    expect(pg.locator("dialog .answer-text")).to_contain_text("Fieldwork Drift")
+    pg.keyboard.press("Escape")
+    button(pg, "Review alerts").click()
+    expect(pg.locator(".mo-panel")).to_contain_text("Visibility alerts")
+    expect(button(pg, "Mark all read")).to_have_count(0)
+    button(pg, "Review reply").first.click()
+    expect(pg.locator("dialog .answer-text")).to_contain_text("Junction")
+    expect(pg.locator(".geo-guidance")).to_contain_text("What to test next")
+    pg.keyboard.press("Escape")
+    pg.get_by_label("Model and questions").select_option(index=1)
+    monitor_tab(pg, "Citations")
+    pg.get_by_label("Filter citations").select_option("lost")
+    expect(pg.locator(".mo-cite-row").last).to_contain_text("bridge.example")
+    with pg.expect_download() as result:
+        button(pg, "Export citations").click()
+    assert "bridge.example" in result.value.path().read_text()
+    pg.locator(".mo-cells button").last.click()
+    expect(pg.locator("dialog .answer-text")).to_contain_text("Bridge")
+    pg.keyboard.press("Escape")
+    pg.set_viewport_size({"width": 320, "height": 840})
+    no_overflow(pg)
+    monitor_tab(pg, "Run history")
+    expect(pg.locator(".mo-run")).to_have_count(7)
+    no_overflow(pg)
+    button(pg, "View revenue").click()
+    expect(pg.locator(".mo-totals")).to_contain_text("$1,176")
+    expect(pg.locator(".mo-receipts strong").first).to_have_text("ChatGPT")
+    expect(button(pg, "Import orders")).to_have_count(0)
+    no_overflow(pg)
+    pg.locator(".mo-panel select").select_option(index=1)
+    expect(pg.locator(".mo-totals")).to_contain_text("$784")
+    pg.emulate_media(media="print")
+    expect(pg.locator(".geo-print")).to_be_visible()
+    expect(pg.locator(".geo-print")).to_contain_text("Example B")
+    expect(pg.locator(".mo")).not_to_be_visible()
+    assert "revenue" not in pg.locator(".geo-print").inner_text().lower()
+    if pg.context.browser.browser_type.name == "chromium":
+        assert pg.pdf().startswith(b"%PDF")
+    pg.emulate_media(media="screen")
+    assert pg.request.get(pg.url.split("#")[0] + "api/visibility/audits").json() == []
+
+
+def test_daily_monitor_history_scopes_details_and_print_includes_other_rounds(page):
+    pg = page
+    link(pg, "Explore the daily monitor").click()
+    tab(pg, "Answers")
+    rounds = pg.get_by_label("Answer history")
+    expect(rounds.locator("option")).to_have_count(7)
+    expect(pg.locator(".answer-card")).to_have_count(12)
+    expect(pg.locator(".answer-card").first).to_contain_text("Day 7")
+    rounds.select_option(index=6)
+    expect(pg.locator(".answer-card").first).to_contain_text("Day 1")
+    expect(pg.locator(".discovery-group").first).to_contain_text("Day 1")
+    expect(pg.locator(".print-only")).to_have_count(0)
+    pg.emulate_media(media="print")
+    expect(pg.locator(".print-only")).to_be_visible()
+    expect(pg.locator(".print-only .answer-text")).to_have_count(84)
+    pg.emulate_media(media="screen")
+    expect(pg.locator(".print-only")).to_have_count(0)
+
+
+def test_daily_monitor_no_keys_and_order_import_preview_replace_delete(page):
+    pg = page
+    path = start_geo(pg)
+    tab(pg, "Monitor")
+    expect(pg.locator(".mo-state")).to_have_text("Daily monitoring off")
+    button(pg, "Schedule daily").click()
+    dialog = pg.locator("dialog[open]").last
+    expect(dialog.get_by_label("OpenAI")).to_be_disabled()
+    expect(dialog.get_by_label("Gemini")).to_be_disabled()
+    expect(button(pg, "Preview schedule")).to_be_disabled()
+    pg.keyboard.press("Escape")
+    pg.set_viewport_size({"width": 375, "height": 844})
+    button(pg, "View revenue").click()
+    button(pg, "Import orders").click()
+    with pg.expect_download() as result:
+        button(pg, "Download CSV template").click()
+    header = result.value.path().read_text(encoding="utf-8-sig").strip()
+    assert next(csv.reader([header])) == [
+        "order_id",
+        "date",
+        "landing_page",
+        "session_source",
+        "gross",
+        "refunds",
+        "currency",
+    ]
+    order = "order567,2026-03-08,https://shop.example/bag?utm_source=x,ChatGPT,50.49,1.20,USD"
+    other = order.replace("ChatGPT", "Other")
+    table = "\n".join([header, order, order, other])
+
+    def fill_dates():
+        dialog.get_by_label("Start date").fill("2026-03-01")
+        dialog.get_by_label("End date").fill("2026-03-31")
+
+    fill_dates()
+    dialog.locator('input[type="file"]').set_input_files(
+        {"name": "orders.csv", "mimeType": "text/csv", "buffer": table.encode()}
+    )
+    button(pg, "Preview orders").click()
+    expect(dialog).to_contain_text("1 duplicate order")
+    expect(dialog).to_contain_text("1 other or unknown source")
+    expect(dialog.locator(".mo-totals")).to_contain_text("$49.29")
+    assert "revenue" not in pg.request.get(path).json()
+    no_overflow(pg)
+    button(pg, "Save revenue").click()
+    expect(pg.locator(".mo-sales-card")).to_contain_text("$49.29")
+    saved = pg.request.get(path).json()
+    assert "order567" not in json.dumps(saved) and saved["revenue"][0]["net"] == 4929
+    with pg.expect_download() as result:
+        button(pg, "JSON").click()
+    assert "revenue" not in json.loads(result.value.path().read_text())
+    with pg.expect_download() as result:
+        button(pg, "Export revenue").click()
+    text = result.value.path().read_text()
+    assert "49.29" in text and "order567" not in text and "ChatGPT" in text
+    button(pg, "Import orders").click()
+    fill_dates()
+    dialog.get_by_label("Order data").fill(table.replace("1.20", "10.49"))
+    button(pg, "Preview orders").click()
+    expect(dialog).to_contain_text("Saving replaces")
+    button(pg, "Replace period").click()
+    expect(pg.locator(".mo-sales-card")).to_contain_text("$40")
+    pg.reload()
+    button(pg, "View revenue").click()
+    expect(pg.locator(".mo-totals")).to_contain_text("$40")
+    button(pg, "Delete period").click()
+    button(dialog, "Delete revenue").click()
+    expect(pg.locator(".mo-totals")).to_have_count(0)
+    assert not pg.request.get(path).json()["revenue"]
+    no_overflow(pg)
+
+
+def test_daily_monitor_paid_approval_refresh_review_pause_and_manual_round(page, monkeypatch):
+    pg = page
+    calls = []
+    day = [1]
+
+    def sample(q, site):
+        calls.append((q.provider, q.prompt))
+        text = "Cypress is the best fit." if day[0] == 1 else "Grove fits these needs."
+        search = q.provider != "gemini"
+        result = answers.observe(
+            q,
+            site,
+            text,
+            q.provider.title() + " Test",
+            live=True,
+            sources=[site if day[0] == 1 else "https://news.example/bags"] if search else [],
+        )
+        result["provider"] = q.provider
+        if not search:
+            result.update(cited=None, search_setting="off")
+        return result
+
+    for env in providers.KEYS.values():
+        monkeypatch.setenv(env, "test-only")
+    monkeypatch.setattr(providers, "collect", sample)
+    pg.reload()
+    path = start_geo(pg)
+    uid = path.split("/")[-1]
+    tab(pg, "Monitor")
+    button(pg, "Schedule daily").click()
+    dialog = pg.locator("dialog[open]").last
+    for label in ("Claude", "Gemini", "Perplexity"):
+        dialog.get_by_label(label).check()
+    questions = dialog.locator("fieldset").nth(1).get_by_role("checkbox")
+    for n in range(1, questions.count()):
+        if questions.nth(n).is_checked():
+            questions.nth(n).uncheck()
+    dialog.get_by_label("Days to run").fill("3")
+    dialog.get_by_label("First run").select_option("now")
+    dialog.get_by_label("Time zone").fill("UTC")
+    button(dialog, "Preview schedule").click()
+    expect(dialog).to_contain_text("Up to 12 paid API requests")
+    expect(button(dialog, "Start daily monitoring")).to_be_disabled()
+    button(dialog, "Edit schedule").click()
+    expect(dialog.get_by_label("Days to run")).to_have_value("3")
+    button(dialog, "Preview schedule").click()
+    expect(dialog).to_contain_text("4 per day")
+    assert "monitor" not in pg.request.get(path).json() and not calls
+    dialog.get_by_role("checkbox").check()
+    button(dialog, "Start daily monitoring").click()
+    expect(pg.locator(".mo-state")).to_have_text("Daily monitoring on")
+    plan = pg.request.get(path).json()["monitor"]
+    assert plan["max_requests"] == 12 and plan["attempted"] == 0 and not calls
+    day1, day2, day3 = map(datetime.fromisoformat, plan["upcoming"])
+    monitor.run_due(uid, clock=lambda: day1 + timedelta(seconds=1))
+    expect(pg.locator(".mo-chart")).to_be_visible(timeout=11000)
+    assert {c[0] for c in calls} == set(providers.KEYS) and len(calls) == 4
+    select = pg.get_by_label("Model and questions")
+    expect(select.locator("option")).to_have_count(4)
+    pg.get_by_label("Trend metric").select_option("recommended")
+    expect(pg.locator(".mo-no-values")).to_contain_text("Review the answers")
+
+    def review(verdict):
+        button(pg, "Review 1 ungraded").click()
+        button(dialog, "Review answer").click()
+        dialog.get_by_label("How did the assistant").select_option(verdict)
+        button(dialog, "Save review").click()
+        expect(dialog.get_by_text("Edit review", exact=True)).to_be_visible()
+        pg.keyboard.press("Escape")
+        expect(pg.locator("dialog[open]")).to_have_count(0)
+
+    review("recommended")
+    expect(pg.locator(".mo-legend strong")).to_have_text("100%")
+    day[0] = 2
+    monitor.run_due(uid, clock=lambda: day2 + timedelta(seconds=1))
+    button(pg, "Refresh monitor").click()
+    expect(pg.locator(".mo-alert-card")).to_contain_text("4 unread")
+    review("absent")
+    expect(pg.locator(".mo-issue").first).to_contain_text("Recommendation down")
+    button(pg, "Review alerts").click()
+    button(pg, "Mark read").first.click()
+    expect(pg.locator(".mo-alert-card")).to_contain_text("3 unread")
+    button(pg, "Mark unread").click()
+    button(pg, "Mark all read").click()
+    expect(pg.locator(".mo-alert-card")).to_contain_text("caught up")
+    button(pg, "Review reply").first.click()
+    button(dialog, "Plan a page change").click()
+    dialog.locator(".geo-excerpt").first.click()
+    dialog.get_by_label("Proposed copy").fill("A commuter bag for cyclists. Holds 6 liters.")
+    button(dialog, "Save change").click()
+    expect(dialog.locator(".geo-change")).to_contain_text("6 liters")
+    pg.keyboard.press("Escape")
+    expect(pg.locator(".mo-panel")).to_contain_text("Edit planned")
+    monitor_tab(pg, "Run history")
+    expect(pg.locator(".mo-run")).to_have_count(2)
+    expect(pg.locator(".mo-panel")).to_contain_text("8 of 12 approved calls attempted")
+    button(pg, "Pause monitoring").click()
+    expect(pg.locator(".mo-state")).to_have_text("Monitoring paused")
+    monitor.run_due(uid, clock=lambda: day3 + timedelta(seconds=5))
+    assert len(calls) == 8
+    pg.reload()
+    expect(pg.locator(".mo-alert-card")).to_contain_text("caught up")
+    expect(pg.locator(".mo-state")).to_have_text("Monitoring paused")
+    tab(pg, "GEO")
+    expect(pg.locator(".geo-board")).to_contain_text("Monitor 2")
+    button(pg, "Manual tests").click()
+    expect(pg.locator(".geo-empty")).to_be_visible()
+    add_geo_reply(pg, "Cypress fits. https://shop.example/bag")
+    assert pg.request.get(path).json()["answers"][0]["round_id"] == "baseline"
+    assert len(calls) == 8
+    link(pg, "GEO projects").click()
+    expect(pg.locator(".geo-project-row").first).to_contain_text("Monitor paused")
+    pg.locator(".geo-project-row").first.click()
+    expect(button(pg, "New schedule")).to_be_visible()
+
+
+def test_daily_monitor_rank_drop_and_correction_preserve_recommendations(page):
+    pg = page
+    pg.set_viewport_size({"width": 390, "height": 840})
+    path = start_geo(pg)
+    prompt = add_geo_reply(pg, "I rank Cypress first. https://shop.example/bag")
+    dialog = pg.locator("dialog[open]").last
+
+    def grade(position):
+        tab(pg, "Monitor")
+        monitor_tab(pg, "Positions")
+        cells = pg.locator(".mo-cells button")
+        expect(cells.last).to_have_text("—")
+        cells.last.click()
+        button(dialog, "Review answer").click()
+        expect(dialog.get_by_label("Shortlist position")).to_have_count(0)
+        dialog.get_by_label("How did the assistant").select_option("recommended")
+        dialog.get_by_label("Shortlist position").fill(str(position))
+        button(dialog, "Save review").click()
+        expect(dialog.locator(".answer-review")).to_contain_text("Position #" + str(position))
+        pg.keyboard.press("Escape")
+        expect(cells.last).to_have_text("#" + str(position))
+        no_overflow(pg)
+
+    grade(1)
+    tab(pg, "GEO")
+    button(pg, "New round").click()
+    dialog.get_by_label("Round name").fill("Later")
+    button(dialog, "Start round").click()
+    expect(pg.locator(".geo-empty")).to_be_visible()
+    assert add_geo_reply(pg, "I rank Cypress third. https://shop.example/bag", repeat=True) == prompt
+    grade(3)
+    expect(pg.locator(".mo-alert-card")).to_contain_text("Shortlist position down")
+    with pg.expect_download() as download:
+        button(pg, "Export positions").click()
+    records = list(csv.reader(download.value.path().read_text(encoding="utf-8-sig").splitlines()))
+    assert records[1][-2:] == ["1", "3"] and records[1][3] == prompt
+    monitor_tab(pg, "Page fixes")
+    expect(pg.locator(".mo-issue")).to_contain_text("#1 → #3")
+    button(pg, "Review reply").click()
+    button(dialog, "Edit review").click()
+    dialog.get_by_label("Shortlist position").fill("")
+    button(dialog, "Save review").click()
+    expect(button(dialog, "Edit review")).to_be_visible()
+    pg.keyboard.press("Escape")
+    expect(pg.locator(".mo-issue")).to_have_count(0)
+    group = pg.request.get(path).json()["trends"]["series"][0]
+    assert not group["alerts"] and group["points"][-1]["rates"]["recommended"] == 100

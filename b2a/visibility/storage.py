@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import assets
+from . import assets, trends
 from .audit import Brief
 
 DATABASE = Path(__file__).resolve().parents[2] / "runs" / "visibility.sqlite3"
@@ -33,12 +33,35 @@ def subject(brief: Brief):
 
 
 def _row(report):
+    monitor = report.get("monitor")
+    runs = report.get("monitor_runs", [])
+    last = runs[-1] if runs else None
+    schedule = {}
+    if monitor:
+        schedule = {
+            "monitor": {
+                "state": monitor["state"],
+                "next": monitor["upcoming"][0]
+                if monitor["state"] == "active" and monitor["upcoming"]
+                else None,
+                "running": bool(last and last["status"] == "running"),
+                "changed": monitor["updated_at"],
+                "reason": monitor.get("reason", ""),
+            }
+        }
+        # Publish a badge only between runs. The worker saves a snapshot after
+        # each request but incomplete samples cannot create new alerts.
+        if last and last["status"] != "running":
+            schedule["monitor"]["unread"] = trends.project(report, details=False)["trends"]["unread"]
     return {k: report[k] for k in ("id", "created_at", "title", "domain", "url", "kind", "summary")} | {
+        **schedule,
         "prompt": report["brief"]["prompt"],
         "answers": len(report["answers"]),
         "brand": report.get("benchmark", {}).get("brand") or report.get("brand", ""),
         "tracked": len(report.get("benchmark", {}).get("questions", [])),
-        "rounds": len(report.get("geo_rounds", [])) + 1,
+        "rounds": len(report.get("geo_rounds", []))
+        + 1
+        + len({a["monitor_run"] for a in report["answers"] if a.get("monitor_run")}),
         "completed": len(report["completed"]),
     }
 
@@ -72,6 +95,12 @@ def history():
         return [json.loads(r[0]) for r in conn.execute("SELECT summary FROM audits ORDER BY created_at DESC")]
 
 
+def summary(audit_id):
+    with _database() as conn:
+        row = conn.execute("SELECT summary FROM audits WHERE id=?", (audit_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+
 def _get(conn, audit_id):
     row = conn.execute("SELECT report FROM audits WHERE id=?", (audit_id,)).fetchone()
     return json.loads(row[0]) if row else None
@@ -82,7 +111,22 @@ def get(audit_id):
         return _get(conn, audit_id)
 
 
-def update(audit_id, fn):
+class DailyLimit(Exception):
+    pass
+
+
+def _reserve_call(conn, day: str, limit: int):
+    # Reserved attempts survive audit deletion and process restarts. Store no
+    # identifying information, only a daily counter for this private workspace.
+    conn.execute("CREATE TABLE IF NOT EXISTS monitor_usage (day TEXT PRIMARY KEY, attempts INTEGER NOT NULL)")
+    conn.execute("INSERT OR IGNORE INTO monitor_usage VALUES (?,0)", (day,))
+    if not conn.execute(
+        "UPDATE monitor_usage SET attempts=attempts+1 WHERE day=? AND attempts<?", (day, limit)
+    ).rowcount:
+        raise DailyLimit
+
+
+def update(audit_id, fn, *, monitor_call: tuple[str, int] | None = None):
     # Serialize short read-modify-write operations. No network calls in a transaction.
     with _database() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -90,6 +134,8 @@ def update(audit_id, fn):
         if report is None:
             return None
         fn(report)
+        if monitor_call:
+            _reserve_call(conn, *monitor_call)
         conn.execute(
             "UPDATE audits SET report=?, summary=? WHERE id=?",
             (json.dumps(report), json.dumps(_row(report)), audit_id),

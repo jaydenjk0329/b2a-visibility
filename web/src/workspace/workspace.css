@@ -229,7 +229,7 @@ body:has(.sl-modal[open]) { overflow: hidden; }
 .report-heading > a, .report-heading > span { color: var(--sl-muted); display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
 .report-heading > a:hover { color: var(--sl-green); }
 .report-layout { display: grid; align-items: start; grid-template-columns: 300px minmax(0,1fr); gap: 36px; }
-.report-tabs { display: flex; gap: clamp(19px,2.15vw,34px); position: relative; overflow-x: auto; border-bottom: 1px solid #d6e2d9; scrollbar-width: thin; }
+.report-tabs { display: flex; gap: clamp(14px,1.45vw,21px); position: relative; overflow-x: auto; border-bottom: 1px solid #d6e2d9; scrollbar-width: thin; }
 .report-tabs a { color: var(--sl-muted); padding: 12px 1px 15px; display: inline-flex; align-items: center; font-weight: 530; flex: none; gap: 7px; font-size: 15px; border-bottom: 2px solid transparent; }
 .report-tabs a:hover, .report-tabs a[aria-current] { color: var(--sl-green); }
 .report-tabs a[aria-current] { border-color: var(--sl-green); font-weight: 630; }

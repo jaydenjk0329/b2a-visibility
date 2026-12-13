@@ -54,6 +54,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.setattr(network, "_get", lambda *a, **kw: pytest.fail("unexpected network call"))
     with TestClient(server.app) as client:
         yield client

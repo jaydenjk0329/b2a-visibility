@@ -373,8 +373,8 @@ export function Start({ initialURL }: { initialURL?: string }) {
             <em>your product?</em>
           </h1>
           <p>
-            Track when assistants mention your brand, which sources they cite and where competitors appear
-            instead.
+            Track the sources assistants cite and where competitors appear instead.{" "}
+            <a href={reportLink("monitor-example", "monitor")}>Explore the daily monitor</a>.
           </p>
           <div className="sl-actions geo-home-actions">
             <a

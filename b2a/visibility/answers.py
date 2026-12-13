@@ -52,8 +52,11 @@ class Question(BaseModel):
         return self
 
 
+Provider = Literal["openai", "perplexity", "claude", "gemini"]
+
+
 class SearchQuestion(Question):
-    provider: Literal["openai", "perplexity"] = "openai"
+    provider: Provider = "openai"
 
 
 class ImportAnswer(Question):
@@ -78,6 +81,13 @@ class AnswerReview(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     verdict: Literal["unreviewed", "recommended", "considered", "against", "absent", "unclear"]
     note: str = Field("", max_length=500)
+    position: int | None = Field(None, ge=1, le=100, strict=True)
+
+    @model_validator(mode="after")
+    def explicit_shortlist(self):
+        if self.position is not None and self.verdict != "recommended":
+            raise ValueError("Only record an explicit position for a recommended option.")
+        return self
 
 
 def mentioned(name, text):
@@ -254,7 +264,7 @@ def observe(
         "parts": pieces,
         "sources": refs,
         "queries": [q.strip()[:600] for q in queries if isinstance(q, str) and q.strip()][:30],
-        "review": AnswerReview(verdict="unreviewed").model_dump(),
+        "review": AnswerReview(verdict="unreviewed").model_dump(exclude_none=True),
     }
 
 
