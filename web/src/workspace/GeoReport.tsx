@@ -18,6 +18,8 @@ import {
   Settings2,
   UsersRound,
 } from "lucide-react";
+import { outcomeSummary } from "./outcomes";
+import { GeoOutcomes, OutcomeCard } from "./GeoOutcomes";
 import { GeoIdentity } from "./GeoIdentity";
 import { GeoCoverage } from "./GeoCoverage";
 import { AddAnswer } from "./Answers";
@@ -748,7 +750,9 @@ function GeoPrint({
   prior,
   label,
   answers,
+  siteTotals,
 }: {
+  siteTotals: string[];
   report: Report;
   round: Round;
   group?: Group;
@@ -842,6 +846,14 @@ function GeoPrint({
       ) : (
         <p>No eligible answers recorded for this round.</p>
       )}
+      {!!siteTotals.length && (
+        <>
+          <h3>Site outcomes</h3>
+          {siteTotals.map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </>
+      )}
       {report.benchmark && (
         <section>
           <h3>Saved buyer questions</h3>
@@ -861,6 +873,10 @@ export function Geo(props: GeoProps) {
   const [key, select] = useState("");
   const [newRound, start] = useState(false);
   const [identity, configure] = useState(false);
+  const [outcomes, showOutcomes] = useState(false);
+  const [sharedPeriods, includePeriods] = useState("");
+  const periodList = [report.id, ...(report.outcomes ?? []).map((r) => r.id)].join("/");
+  const siteTotals = sharedPeriods === periodList ? outcomeSummary(report) : [];
   const [add, test] = useState<Parameters<Test>[0]>();
   const [inspect, view] = useState<string[]>([]);
   const [source, review] = useState<Link>();
@@ -926,6 +942,12 @@ export function Geo(props: GeoProps) {
   const focus = shown[0];
   const shortcuts = (
     <div className="sl-actions geo-shortcuts">
+      {report.url && (!report.demo || !!report.outcomes?.length) && (
+        <button className="sl-link" onClick={() => showOutcomes(true)}>
+          <ChartNoAxesCombined size={16} />
+          Site outcomes
+        </button>
+      )}
       {group && (
         <button className="sl-link" onClick={() => jump(sources.current)}>
           <Quote size={15} />
@@ -970,7 +992,7 @@ export function Geo(props: GeoProps) {
             {group && (
               <button
                 className="sl-link"
-                onClick={() => exportGeo(report, round, group, prior, baseline?.label)}
+                onClick={() => exportGeo(report, round, group, prior, baseline?.label, siteTotals)}
               >
                 <Download size={15} />
                 Export GEO
@@ -1159,6 +1181,12 @@ export function Geo(props: GeoProps) {
             </button>
           </div>
         )}
+        <OutcomeCard
+          report={report}
+          open={() => showOutcomes(true)}
+          included={!!siteTotals.length}
+          share={(checked) => includePeriods(checked ? periodList : "")}
+        />
         <div ref={evidence} tabIndex={-1} className="geo-jump">
           <GeoCoverage
             key={round.id + (group?.key || "")}
@@ -1210,6 +1238,9 @@ export function Geo(props: GeoProps) {
           </p>
           <SourceLinks ids={["geo", "earned", "bias"]} settings={props.settings} />
         </details>
+        {outcomes && (
+          <GeoOutcomes {...props} close={() => showOutcomes(false)} active={current} test={startAnswer} />
+        )}
         {identity && <GeoIdentity {...props} initial={group?.brand} close={() => configure(false)} />}
         {newRound && (
           <RoundForm
@@ -1247,6 +1278,7 @@ export function Geo(props: GeoProps) {
         group={group}
         prior={prior}
         label={baseline?.label || ""}
+        siteTotals={siteTotals}
         answers={answers}
       />
     </>

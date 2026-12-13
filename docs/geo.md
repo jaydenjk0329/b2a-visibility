@@ -87,3 +87,22 @@ After publishing through your own process, rerun the original URL to check the p
 The headline rates give every reply equal weight. A matched comparison first calculates a rate within each exact question, intent and segment. It then gives those questions equal weight, using only pairs with eligible data for the measure in both rounds. If one question is repeated more often than another, the two summaries can differ. Inspect raw counts, changes in cited domains and market context. A change in a small sample cannot establish cause.
 
 **Export GEO** saves the selected group with evidence and matched counts as plain text. **Print / PDF** uses the selected view. **Answers CSV** includes raw observations across rounds. **JSON** includes the whole report. Exports can contain private data. Keep the workspace and files private.
+
+## Compare search and referral outcomes
+
+Open **Site outcomes** on a project with a public URL. The [fictional walkthrough](http://127.0.0.1:4620/#audit=geo-example&tab=geo) has two 28-day periods per example. To record your own observations, choose a report, enter inclusive dates and describe the filters, market and time zone. Reuse the same wording when you add the next period.
+
+| Report | What to measure | Example columns for CSV or TSV |
+| --- | --- | --- |
+| Google Search · AI features | One page in the [Generative AI performance report](https://support.google.com/webmasters/answer/16984139). The report covers supported Google Search AI experiences together. | `Page,Clicks,Impressions` |
+| Google Search · Web report | The page in Web search performance. Keep this series separate because the two reports can overlap. | `Top pages,Clicks,Impressions` |
+| Referral sessions | Sessions landing on the audited page from one named referral source. Enter a conversion goal if you report how many of those sessions met it. Count each qualifying session once. | `Page,Source,Sessions,Converted sessions` |
+| Search Console · Query group | A group in [Search Console Insights](https://support.google.com/webmasters/answer/16308503) for the domain property. Keep a reported share interval such as `20–40%` intact. | `Query group,Impressions,Impression share` |
+
+Use **Enter totals** or **CSV or TSV**. For a file, use an English header row, UTF-8, a single reporting period, up to 1,000 records and 2 MB. Use the full final page URL including any variant query. The importer selects a single matching row and discards the rest. It also matches the source for referrals, or the group label for property data. Aggregate any breakdowns in your reporting tool first. Leave unavailable converted sessions blank. Query groups need at least an impression count or a share interval. Review preliminary dates and check exported zeros in Search Console before saving.
+
+**Preview period** recalculates rates from counts. Verify the report type, dates, filters, target and totals, then save. **Compare periods** offers earlier, non-overlapping periods of equal duration for the same target, report and labels. A previous audit of the same URL can supply the baseline. A dash indicates an unavailable value. A rate change uses percentage points. A topic can suggest a buyer question for an evidence check, but the group does not reveal the original search phrase or which page was cited.
+
+Only submit aggregate data you have permission to use. The local API reads the submitted file for preview and validation. It stores the selected totals, scope, dates and labels. Avoid uploading raw event logs or personal information. **Export periods** saves this audit’s records as CSV. GEO text and print omit them unless you check **Include all saved periods**. Full JSON backups include them.
+
+These are owner-reported observations. Shortlist does not connect to a Google account, install tracking or verify a purchase. An increase in referred sessions after an edit can have many causes, including a new promotion, changed tracking or seasonal demand. Check the original analytics before drawing conclusions.

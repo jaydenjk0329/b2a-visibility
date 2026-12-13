@@ -1187,3 +1187,149 @@ def test_geo_fixed_source_experiment_records_separately_and_exports(page):
     expect(button(dialog, "Prepare prompts")).to_be_visible()
     after = pg.request.get(api).json()
     assert after["metrics"] == saved["metrics"] and not after["answers"][0]["trials"]
+
+
+def test_geo_site_outcomes_tracks_periods_and_ignores_mismatched_samples(page):
+    pg = page
+    pg.set_viewport_size({"width": 390, "height": 840})
+    api = start_geo(pg)
+    before = pg.request.get(api).json()
+    button(pg, "Site outcomes").click()
+    dialog = pg.locator("dialog[open]").last
+
+    def dates(start, end):
+        dialog.get_by_label("Start date").fill(start)
+        dialog.get_by_label("End date").fill(end)
+
+    dates("2026-01-01", "2026-01-28")
+    dialog.get_by_label("Filters and market").fill("US · Mobile")
+    button(dialog, "CSV or TSV").click()
+
+    def upload(text):
+        dialog.get_by_label("Choose a totals file").set_input_files(
+            {"name": "pages.csv", "mimeType": "text/csv", "buffer": text.encode()}
+        )
+        button(dialog, "Preview period").click()
+
+    upload("Page,Impressions,Clicks\nhttps://shop.example/bag?size=32,800,41\n")
+    expect(dialog.get_by_role("alert")).to_contain_text("No matching row")
+    upload(
+        "Top pages,Impressions,Clicks,CTR\nhttps://shop.example/bag,500,10,5%\nhttps://shop.example/bag?size=32,800,41,10%\nhttps://other.example/shop,900,24,1%\n"
+    )
+    expect(dialog).to_contain_text("2 additional rows will be discarded")
+    expect(dialog.locator(".outcome-stat strong")).to_have_text(["500", "10", "2%"])
+    assert not pg.request.get(api).json().get("outcomes")
+    button(dialog, "Save period").click()
+    expect(button(dialog, "Add period")).to_be_visible()
+    assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+
+    def manual(start, end, context="US · Mobile"):
+        button(dialog, "Add period").click()
+        dates(start, end)
+        dialog.get_by_label("Filters and market").fill(context)
+        dialog.get_by_label("Impressions").fill("800")
+        dialog.get_by_label("Clicks").fill("24")
+        button(dialog, "Preview period").click()
+        button(dialog, "Save period").click()
+        expect(button(dialog, "Add period")).to_be_visible()
+
+    manual("2026-02-01", "2026-02-28")
+    expect(dialog.locator(".outcome-stat strong")).to_have_text(["800", "24", "3%"])
+    expect(dialog.locator(".outcome-stats")).to_contain_text("+1 pp")
+    manual("2026-02-15", "2026-03-14", "US · Desktop")
+    expect(dialog.get_by_label("Earlier period")).to_have_count(0)
+    manual("2026-02-22", "2026-03-01")
+    expect(dialog.get_by_label("Earlier period")).to_have_count(0)
+    manual("2026-03-01", "2026-03-28")
+    expect(dialog.get_by_label("Earlier period").locator("option")).to_have_count(2)
+    expect(dialog.locator(".outcome-stats")).to_contain_text("No change")
+    dialog.get_by_label("Earlier period").select_option(index=1)
+    expect(dialog.locator(".outcome-stats")).to_contain_text("+1 pp")
+    button(dialog, "Add period").click()
+    dialog.get_by_role("combobox", name="Report", exact=True).select_option("referral")
+    dates("2026-03-01", "2026-03-28")
+    dialog.get_by_label("Referring source").fill("chatgpt.com")
+    dialog.get_by_label("Conversion goal").fill("Signup")
+    dialog.get_by_label("Sessions", exact=True).fill("36")
+    dialog.get_by_label("Converted sessions").fill("3")
+    button(dialog, "Preview period").click()
+    expect(dialog.locator(".outcome-stat strong")).to_have_text(["36", "3", "8.33%"])
+    button(dialog, "Edit values").click()
+    expect(dialog.get_by_label("Converted sessions")).to_have_value("3")
+    button(dialog, "Preview period").click()
+    button(dialog, "Save period").click()
+    expect(dialog.get_by_label("Earlier period")).to_have_count(0)
+    button(dialog, "Add period").click()
+    dialog.get_by_role("combobox", name="Report", exact=True).select_option("topic")
+    dates("2026-03-01", "2026-03-28")
+    dialog.get_by_role("textbox", name="Query group", exact=True).fill("commuter bags with returns")
+    dialog.get_by_label("Impression share").select_option("20–40%")
+    dialog.get_by_label("Impressions").fill("290")
+    button(dialog, "Preview period").click()
+    button(dialog, "Save period").click()
+    expect(dialog.locator(".outcome-topic")).to_contain_text(
+        "What should I compare when choosing commuter bags with returns?"
+    )
+    with pg.expect_download() as file:
+        button(dialog, "Export periods").click()
+    data = file.value.path().read_text()
+    assert "chatgpt.com" in data and "20–40%" in data and "other.example" not in data
+    button(dialog, "Test this question").click()
+    expect(dialog.get_by_label("Exact question")).to_have_value(
+        "What should I compare when choosing commuter bags with returns?"
+    )
+    pg.keyboard.press("Escape")
+    pg.reload()
+    button(pg, "Compare periods").click()
+    expect(dialog.get_by_label("Result and period").locator("option")).to_have_count(7)
+    button(dialog, "Remove period").click()
+    button(dialog, "Confirm deletion of this period").click()
+    expect(dialog.get_by_label("Result and period").locator("option")).to_have_count(6)
+    latest = pg.request.get(api).json()
+    assert (
+        len(latest["outcomes"]) == 6
+        and latest["metrics"] == before["metrics"]
+        and latest["summary"] == before["summary"]
+    )
+    assert latest["answers"] == [] and len(latest["rounds"]) == 1
+
+
+def test_geo_outcomes_walkthrough_read_only(page):
+    pg = page
+    link(pg, "View GEO example").click()
+    share = pg.get_by_label("Include all saved periods")
+    expect(share).not_to_be_checked()
+
+    def export_text():
+        with pg.expect_download() as data:
+            button(pg, "Export GEO").click()
+        return data.value.path().read_text()
+
+    assert "SITE OUTCOMES" not in export_text()
+    printable = pg.locator(".geo-print")
+    expect(printable).not_to_contain_text("Converted sessions")
+    share.check()
+    text = export_text()
+    assert "SITE OUTCOMES" in text and "Fictional figures" in text
+    assert "Click-through rate 2.72%" in text and "Converted sessions 2" in text
+    assert "Domain property" in text and "20–40%" in text
+    pg.emulate_media(media="print")
+    expect(printable).to_be_visible()
+    expect(printable).to_contain_text("Reported share 20–40%")
+    pg.emulate_media(media="screen")
+    pg.reload()
+    expect(share).not_to_be_checked()
+    button(pg, "Site outcomes").click()
+    dialog = pg.locator("dialog[open]").last
+    expect(dialog.locator(".outcome-stat strong")).to_have_text(["1,250", "34", "2.72%"])
+    expect(dialog.locator(".outcome-stats")).to_contain_text("+0.72 pp")
+    for b in ("Add period", "Remove period"):
+        expect(button(dialog, b)).to_have_count(0)
+    dialog.get_by_label("Result and period").select_option("period-topic-1")
+    expect(dialog.locator(".outcome-topic")).to_contain_text("commuter backpacks with laptop sleeves")
+    expect(dialog.locator(".outcome-stat strong")).to_have_text(["227", "20–40%"])
+    expect(button(dialog, "Test this question")).to_have_count(0)
+    for width in (320, 390, 550, 689, 890, 1320):
+        pg.set_viewport_size({"width": width, "height": 850})
+        assert dialog.evaluate("e=>e.scrollWidth<=e.clientWidth")
+        no_overflow(pg)

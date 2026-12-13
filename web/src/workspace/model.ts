@@ -1,3 +1,4 @@
+import type { Outcome } from "./outcomes";
 import type { Trial } from "./trials";
 import type { SearchSetting, Experiment, Organic, Round, SourceNote } from "./geo";
 import { useEffect, useState } from "react";
@@ -123,6 +124,7 @@ export interface Row extends Snapshot {
   completed: number;
 }
 export interface Report extends Snapshot {
+  outcomes?: Outcome[];
   rounds: Round[];
   coverage_version: string;
   publisher?: {

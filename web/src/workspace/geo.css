@@ -406,3 +406,38 @@
 }
 
 .workspace .sl-modal.wide:has(> div > .geo-trial-intro) { width:min(94vw,830px); }
+
+/* Page, property and referral evidence. */
+.workspace .sl-modal.wide:has(> div > .outcome-intro) { width:min(94vw,790px); }
+.outcome-hidden { display:none; }
+.outcome-tile { padding:20px 23px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto; gap:19px; align-items:center; }
+.outcome-tile-side { font-size:14px; min-width:0; }
+.outcome-tile .sl-small { margin-top:6px; }
+.outcome-intro p { line-height:1.5; }
+.outcome-upload,.outcome-scope,.outcome-topic { background:var(--sl-shade); padding:16px; border-radius:12px; }
+.outcome-upload p,.outcome-upload button,.outcome-upload code { margin-top:9px; }
+.outcome-upload code { display:block; font-size:13px; }
+.outcome-scope { font-size:14px; display:flex; flex-wrap:wrap; gap:4px 12px; overflow-wrap:anywhere; }
+.outcome-scope span { min-width:0; }
+.outcome-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:12px; }
+.outcome-stat { min-width:0; background:#eaf6ee; border-radius:13px; padding:16px; font-size:14px; }
+.outcome-stat>span { font-weight:580; }
+.outcome-stat>div { display:flex; gap:5px 12px; align-items:baseline; flex-wrap:wrap; margin-block:9px; }
+.outcome-stat strong { font-size:26px; letter-spacing:-.045em; font-weight:580; line-height:1.2; }
+.outcome-stat small,.outcome-stat div span { font-size:13px; color:var(--sl-muted); }
+.outcome-stat div span { color:#135d49; font-weight:540; }
+.outcome-stat .outcome-bars { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; }
+.outcome-bars i { background:#08785c; display:block; height:6px; border-radius:5px; }
+.outcome-bars i+i { background:#829d91; }
+.outcome-intro~form fieldset>.sl-between>label { flex:1 1 243px; }
+.outcome-intro~form fieldset>.sl-between .sl-switch { align-self:end; }
+@media(max-width:920px){ .outcome-tile { grid-template-columns:1fr 1.3fr; gap:13px; } }
+@media(max-width:700px){
+ .outcome-tile { grid-template-columns:minmax(0,1fr); padding:18px; }
+ .outcome-stat { padding:14px; }
+ .outcome-stat strong { font-size:23px; }
+ .outcome-intro~form .sl-switch button { padding-inline:10px; }
+}
+.outcome-share { grid-column:1 / -1; border-top:1px solid var(--sl-line); padding-top:13px; display:flex; flex-wrap:wrap; gap:6px 17px; align-items:center; }
+.outcome-share small { font-size:13px; color:var(--sl-muted); }
+.outcome-share input { flex-shrink:0; }

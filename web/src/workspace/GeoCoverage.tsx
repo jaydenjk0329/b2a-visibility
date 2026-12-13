@@ -313,3 +313,28 @@ export function GeoCoverage(props: Props) {
     </section>
   );
 }
+
+export function TopicEvidence({
+  report,
+  id,
+  active,
+  test,
+}: {
+  report: Report;
+  id: string;
+  active: boolean;
+  test: (a: Seed) => void;
+}) {
+  const item = useResource<Review>(auditPath(report.id) + "/outcomes/" + id + "/topic");
+  if (item.error)
+    return (
+      <Notice error>
+        {item.error}{" "}
+        <button className="sl-link" onClick={item.retry}>
+          Try again
+        </button>
+      </Notice>
+    );
+  if (!item.data) return <Loading>Checking the page for this topic…</Loading>;
+  return <Item review={item.data} report={report} active={active} test={test} open={() => {}} />;
+}

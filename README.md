@@ -20,6 +20,8 @@ Open [GEO projects](http://127.0.0.1:4620/#geo), the [fictional GEO walkthrough]
 
 [The GEO guide](docs/geo.md) walks through checking evidence for planned questions and reported searches, free imports, optional provider runs, reviewing recommendations, identifying outside sources, comparing Google organic results, testing an edit and measuring matched retests. A mention, a citation and a recommendation each have their own denominator. Page readiness stays separate from all three.
 
+In **Site outcomes**, add Search Console pages, query groups or referral sessions by hand or from a CSV or TSV. [Compare matching periods](docs/geo.md#compare-search-and-referral-outcomes) and turn a reported topic into a new buyer question. These optional totals stay separate from model answers.
+
 ## Investigate a page
 
 1. **Try a buyer’s question.** Enter a product page, then expand Buyer context. Try a request like “Find a commuter backpack under $120 that fits a 16-inch laptop and has free returns.” Use the exact brand and a general category. Add an independent review URL if you have one.
@@ -94,7 +96,7 @@ With Playwright WebKit installed, run `SHORTLIST_TEST_BROWSER=webkit .venv/bin/p
 
 ### Code map
 
-- [Visibility engine](b2a/visibility/) handles constrained public fetching, extraction, checks, answer observations, merchant rows and SQLite history.
+- [Visibility engine](b2a/visibility/) handles constrained public fetching, extraction, checks, answer observations, merchant rows, [owner-supplied outcome reports](b2a/visibility/outcomes.py) and SQLite history.
 - [FastAPI server](server.py) joins audits to [shopper simulations](b2a/sim.py). The [shopper browser](b2a/shop_browser.py) limits live browsing and handles mock checkout locally.
 - [React workspace](web/src/workspace/) presents reports, actions, answer tests, history, merchant rows and shopper setup.
 - [Tests](tests/) cover parsing, network boundaries, storage, provider contracts and the end-to-end UI.

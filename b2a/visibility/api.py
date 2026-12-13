@@ -7,7 +7,19 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import answers, benchmark, catalog, geo, identity, optimization, research, robots, storage, trials
+from . import (
+    answers,
+    benchmark,
+    catalog,
+    geo,
+    identity,
+    optimization,
+    outcomes,
+    research,
+    robots,
+    storage,
+    trials,
+)
 from .audit import Brief, audit
 from .example import example, geo_example
 from .feed import FeedRow
@@ -308,6 +320,41 @@ def new_round(audit_id: str, body: geo.Round):
         return _required(storage.update(audit_id, lambda r: geo.begin(r, body)))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/outcomes/preview")
+def preview_outcome(audit_id: str, body: outcomes.Entry):
+    original = storage.get(audit_id)
+    if original is None:
+        raise HTTPException(404, "This report is unavailable.")
+    try:
+        return outcomes.preview(original, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/outcomes", status_code=201)
+def save_outcome(audit_id: str, body: outcomes.Save):
+    try:
+        return _required(storage.update(audit_id, lambda r: outcomes.save(r, body)))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/audits/{audit_id}/outcomes/{observation_id}/topic")
+def outcome_topic(audit_id: str, observation_id: str):
+    snapshot = report(audit_id)
+    row = next(
+        (r for r in snapshot.get("outcomes", []) if r["id"] == observation_id and r["kind"] == "topic"), None
+    )
+    if row is None:
+        raise HTTPException(404, "This query group is no longer available.")
+    return optimization.topic_check(snapshot, row["topic"])
+
+
+@router.delete("/audits/{audit_id}/outcomes/{observation_id}")
+def delete_outcome(audit_id: str, observation_id: str):
+    return _required(storage.update(audit_id, lambda r: outcomes.remove(r, observation_id)))
 
 
 @router.post("/audits/{audit_id}/identity/preview")

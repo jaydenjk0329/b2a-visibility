@@ -138,7 +138,7 @@ def sample_scan(report):
 
 def geo_example():
     """Two fictional collections, outside the user's data and all provider calls."""
-    from . import geo, optimization, trials
+    from . import geo, optimization, outcomes, trials
     from .benchmark import Plan
 
     report = example(True)
@@ -362,4 +362,28 @@ def geo_example():
     )
     run["id"] = "example-run"
     run["created_at"] = "2026-06-02T13:25:00+00:00"
+
+    # Dated owner data is illustrative, independent of model, query and page score.
+    for index, (start, end, clicks, views, sessions, converted, share, topics) in enumerate(
+        [
+            ("2026-04-15", "2026-05-12", 18, 900, 17, 1, "0–20%", 148),
+            ("2026-05-13", "2026-06-09", 34, 1250, 26, 2, "20–40%", 227),
+        ]
+    ):
+        for details in [
+            dict(kind="google_ai", clicks=clicks, impressions=views),
+            dict(
+                kind="referral", source="Assistant A", goal="Checkout", sessions=sessions, converted=converted
+            ),
+            dict(
+                kind="topic", topic="commuter backpacks with laptop sleeves", impressions=topics, band=share
+            ),
+        ]:
+            entry = outcomes.Entry(start=start, end=end, context="US · All devices", **details)
+            observation = outcomes.save(
+                report, outcomes.Save(entry=entry, preview=outcomes.preview(report, entry)["preview"])
+            )
+            observation["id"] = f"period-{entry.kind}-{index}"
+            observation["created_at"] = end + "T16:00:00+00:00"
+    report["outcomes"].sort(key=lambda row: (row["end"], row["kind"] == "google_ai"), reverse=True)
     return report

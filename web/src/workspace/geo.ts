@@ -185,7 +185,14 @@ export function summarize(t: Totals) {
     .map((m) => m.name + " " + fraction(m.value, m.total))
     .join(" · ");
 }
-export function exportGeo(report: Report, round: Round, group: Group, prior?: Group, priorName?: string) {
+export function exportGeo(
+  report: Report,
+  round: Round,
+  group: Group,
+  prior?: Group,
+  priorName?: string,
+  outcomes: string[] = []
+) {
   const answers = new Map(report.answers.map((a) => [a.id, a]));
   const text = [
     "SHORTLIST   /   GENERATIVE ENGINE OPTIMIZATION",
@@ -286,6 +293,7 @@ export function exportGeo(report: Report, round: Round, group: Group, prior?: Gr
         ];
       }),
     ]),
+    ...(outcomes.length ? ["\nSITE OUTCOMES", ...outcomes] : []),
     "\nRETEST",
     "Verify facts, record what changed, and repeat the same buyer questions with the same model, search setting, context and tracked names.",
   ];

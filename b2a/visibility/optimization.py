@@ -289,6 +289,17 @@ def _question_check(report: dict, prompt: str) -> dict:
     }
 
 
+def topic_check(report: dict, topic: str) -> dict:
+    """A suggested buyer question. Neither the query group nor this wording is an assistant trace."""
+    prompt = f"What should I compare when choosing {topic.rstrip(' ?')}?"
+    return {
+        "prompt": prompt,
+        "segment": "Search Console topic",
+        "intent": "specific",
+        **_question_check(report, prompt),
+    }
+
+
 def coverage(report: dict, group: dict | None) -> dict:
     """Plan plus up to 20 most frequent distinct observed searches in this exact group."""
     plan = report.get("benchmark", {}).get("questions", report["suggested_questions"])
