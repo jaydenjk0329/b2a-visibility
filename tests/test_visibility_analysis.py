@@ -268,3 +268,35 @@ def test_independent_domain_check_is_distinct_from_proof():
 def test_brief_validation(args):
     with pytest.raises(ValidationError):
         Brief(**args)
+
+
+@pytest.mark.parametrize(
+    "request_text, excerpt, label",
+    [
+        (
+            "No more than 4.1 inches in diameter",
+            "Dimensions • 9.0 (H) x 4.0 (D)",
+            "no more than 4.1 inches in diameter",
+        ),
+        ("No less than 6 hours", "A typical charge runs for 7 hours.", "no less than 6 hours"),
+        ("At most 13 cm wide", "Width 12 cm, with the case removed.", "at most 13 cm wide"),
+        ("Under 11 inches", "The outer width is 11 inches.", "under 11 inches"),
+        ("No wider than 70 mm", "The opening measures 68 mm across.", "no wider than 70 mm"),
+        ("At least 95%", "Rated at 96% in one test.", "at least 95%"),
+        ("At most 6 in. in diameter", "Dimensions 5.5 (D) by 8 (H)", "at most 6 in. in diameter"),
+    ],
+)
+def test_buyer_limits_keep_the_comparison_and_require_review(request_text, excerpt, label):
+    (need,) = buyer.buyer_needs(request_text, excerpt, {})
+    assert need["label"] == label
+    assert need["state"] == "review"
+    assert need["quote"] and need["quote"] in excerpt
+
+
+def test_size_bound_without_a_related_measurement_remains_missing():
+    (need,) = buyer.buyer_needs("No more than 4 inches in diameter", "A 12 oz cup. 60 day returns.", {})
+    assert need["label"] == "no more than 4 inches in diameter"
+    assert need["state"] == "missing"
+    assert not need["quote"]
+    assert buyer.buyer_needs("no more than $25", "$25", {})[0]["state"] == "found"
+    assert buyer.buyer_needs("without leather", "Genuine leather", {})[0]["state"] == "conflict"

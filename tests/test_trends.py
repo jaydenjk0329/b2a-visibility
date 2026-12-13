@@ -288,3 +288,39 @@ def test_invalid_or_unreviewed_positions_are_rejected(value):
         answers.AnswerReview(verdict="recommended", position=value)
     with pytest.raises(ValueError, match="recommended"):
         answers.AnswerReview(verdict="considered", position=2)
+
+
+def test_monitor_keeps_the_size_limit_and_finds_the_table_among_matching_copy():
+    from b2a.visibility import optimization
+
+    r = project()
+    table = "Product dimensions 12oz: 6.2(H) x 3.5(D). 18oz: 7.6(H) x 4.3(D)."
+    r["passages"] = [f"Everyday travel mugs with insulated handles in style {i}." for i in range(9)]
+    r["passages"].append(table)
+    prompt = "Which 12 oz insulated travel mugs are no more than 4 inches in diameter?"
+    reply = add(r, prompt=prompt, text="Consider Grove.", verdict="absent", links=())
+    fix = only(r)["actions"][0]["page_fix"]
+    assert "no more than 4 inches in diameter" in fix["action"]
+    assert fix["quote"] in table and "3.5(D)" in fix["quote"]
+    assert fix["quote"].startswith("dimensions 12oz")
+    assert optimization.opportunity(r, reply)["evidence"][0]["quote"] == table
+    r["benchmark"] = {"brand": "Cypress", "questions": [{"prompt": prompt, "intent": "specific"}]}
+    check = optimization.coverage(api._present(r), None)["planned"][0]
+    assert check["excerpts"][0]["quote"] == table
+    assert "no more than 4 inches in diameter" in check["action"]
+
+
+def test_monitor_surfaces_variant_price_instead_of_losing_it_in_repeated_descriptions():
+    from b2a.visibility import optimization
+
+    r = project()
+    sales = "Special price $32.00. Regularly $39.00. Selected finish is out of stock."
+    r["passages"] = [f"Insulated travel mugs in bright colors, style {i}" for i in range(9)] + [
+        "The insulated travel mugs have been resold for $300.",
+        sales,
+    ]
+    reply = add(r, prompt="Which insulated travel mugs in bright colors cost under $35?")
+    assert optimization.opportunity(r, reply)["evidence"][0]["quote"] == sales
+    fix = optimization.page_fix(r, reply["prompt"])
+    assert "stock" in fix["action"] and "under $35" in fix["action"]
+    assert fix["quote"] == sales

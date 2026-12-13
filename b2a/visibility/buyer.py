@@ -18,6 +18,50 @@ BUDGET = re.compile(
 )
 MEASURE = r"\d+(?:[.,]\d+)?\s*[-–]?\s*(?:inches|inch|in\b|cm|mm|hours?|hrs?|minutes?|days?|months?|years?|kg|mg|ml|lb[s]?|oz|liters?|litres?|gb|tb|mah|users?|seats?|people|watts?|l\b|g\b|%)"
 MEASURE_RE = re.compile(r"\b" + MEASURE, re.I)
+# Match a buyer's whole bound before parsing negative preferences such as
+# "no leather". Treat a limit as evidence to compare, not an exact value.
+LIMIT = re.compile(
+    r"\b(?:(?:no|not) (?:more|less|wider|larger|smaller|longer|taller|heavier) than|"
+    r"at (?:most|least)|less than|more than|under|below|over|above|up to)\s+"
+    + MEASURE
+    + r"(?!\w)(?:\.?\s+(?:in (?:diameter|height|width|length|depth)|wide|tall|long|deep|high|thick))?(?!\w)",
+    re.I,
+)
+_DIMENSION = re.compile(
+    r"\b(?:dimensions?|diameter|width|length|height|depth|thickness)\b(?=[^\n•|]{0,65}\d)"
+    r"|\d+(?:[.,]\d+)?\s*\([HWD]\)",
+    re.I,
+)
+
+
+def limit_evidence(label: str, text: str) -> tuple[str, str, str]:
+    """Point to a relevant table or unit without inferring fit across variants or axes."""
+    amount = MEASURE_RE.search(label)[0]
+    unit = re.search(r"[a-z]+|%", amount, re.I)[0].lower()
+    length = unit in {"in", "inch", "inches", "cm", "mm"}
+    if unit in {"in", "inch", "inches"}:
+        suffix = r'(?:inches|inch|in\b|["″])'
+    else:
+        suffix = re.escape(unit.rstrip("s")) + ("s?" if len(unit) > 1 else "")
+    value = re.compile(r"\b\d+(?:[.,]\d+)?[\s–-]*" + suffix + r"(?!\w)", re.I)
+    # A compact table may omit units entirely. Keep the original notation
+    # visible instead of converting e.g. lid width into a claimed diameter.
+    hit = (length and _DIMENSION.search(text)) or value.search(text)
+    if not hit:
+        return "missing", "No matching measurement found. Verify the limit for this option.", ""
+    before, after, quote = context.passage(text, hit)
+    # A saved excerpt may begin mid-sentence just before a table heading.
+    # Keep the row labels with their values and leave unrelated prose out.
+    if before and hit[0].lower() in {"dimension", "dimensions"}:
+        quote = clean(hit[0] + after)
+    reason = (
+        "Check the measured part, unit and selected size before claiming a fit."
+        if length
+        else "Compare the stated value with this limit for the selected option."
+    )
+    return "review", reason, quote
+
+
 AUDIENCE = re.compile(
     r"\b(?:built|made|designed|ideal|intended|best|perfect|great|recommended|suited|tailored|created|useful|especially)\s+for\s+"
     r"(?!everyone\b|anyone\b|all\b|you\b|the best\b|life\b|free\b|every\b)[\w-]+(?:\s+[\w-]+){0,6}"
@@ -403,7 +447,12 @@ def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
             rest = _NOW.sub(" ", rest)
     # Keep numbers with their units and protect explicit multi-word requirements.
     phrases = re.compile(
-        r'["“]([^"”]{2,65})["”]|(?:\b(?:no|without|free|not)\s+[\w-]+)|(?:\b' + MEASURE + r")", re.I
+        r'["“]([^"”]{2,65})["”]|'
+        + LIMIT.pattern
+        + r"|(?:\b(?:no|without|free|not)\s+[\w-]+)|(?:\b"
+        + MEASURE
+        + r")",
+        re.I,
     )
     needs = []
     for match in phrases.finditer(rest):
@@ -411,6 +460,18 @@ def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
     rest = phrases.sub(" ", rest)
     needs += [x for x in re.findall(r"[\w]+(?:-[\w]+)*", rest) if len(x) > 2 and x.lower() not in _STOP]
     for need in list(dict.fromkeys(x.lower() for x in needs))[:10]:
+        if LIMIT.fullmatch(need):
+            state, reason, quote = limit_evidence(need, text)
+            rows.append(
+                {
+                    "label": need,
+                    "state": state,
+                    "evidence": clean(reason + " " + quote),
+                    "quote": quote,
+                    "reason": reason,
+                }
+            )
+            continue
         chunks = re.findall(r"\d+(?:\.\d+)?|[^\W\d]+|%", need)
         if not chunks:
             continue

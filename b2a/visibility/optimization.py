@@ -17,7 +17,8 @@ _FILLER = frozenset(
     "find compare leading options buyer sources cite these their about your this with that each other "
     "have does show include give reliable clear request best more good before each them there "
     "hands evidence compare across cheapest cheaper alternative please check shortlist most using links "
-    "from make between want look need offer list like different including available option why terms eligibility".split()
+    "from make between want look need offer list like different including available option why terms eligibility "
+    "rank shopping put".split()
 )
 _CONDITION = re.compile(
     r"\b(?:no|not|never|cannot|only|unless|except|without|requires?|excludes?|ineligible|unavailable|"
@@ -45,6 +46,11 @@ def _terms(text):
 def _evidence(report: dict, answer: dict) -> list[dict]:
     """Only show verbatim page extracts. A brand hit in an assistant reply is not proof."""
     wanted = _terms(answer["prompt"])
+    limits = [m[0] for m in buyer.LIMIT.finditer(answer["prompt"])]
+    budget = buyer.BUDGET.search(answer["prompt"])
+    # Generic descriptive copy can have more words in common with the
+    # question than a terse size table or an offer with two prices.
+    priority = {}
     urls = {x["url"] for x in answer["sources"]}
     passages = []
     for page in (
@@ -62,6 +68,13 @@ def _evidence(report: dict, answer: dict) -> list[dict]:
             continue
         for line in page.get("passages", []):
             match = len(wanted & _terms(line))
+            if role == "page":
+                if any(buyer.limit_evidence(n, line)[2] for n in limits):
+                    priority[line] = 2
+                elif budget and buyer.PRICE.search(line):
+                    priority[line] = 2 if buyer.STOCK.search(line) or buyer.PURCHASE.search(line) else 1
+                if line in priority:
+                    match += 1
             if not match and role != "page":
                 continue
             passages.append(
@@ -77,7 +90,7 @@ def _evidence(report: dict, answer: dict) -> list[dict]:
     result = []
     for kind, limit in (("page", 6), ("site", 4), ("source", 4), ("competitor", 3)):
         rows = [p for p in passages if p["role"] == kind]
-        result += sorted(rows, key=lambda p: -p["matches"])[:limit]
+        result += sorted(rows, key=lambda p: (-priority.get(p["quote"], 0), -p["matches"]))[:limit]
     return result
 
 
@@ -134,6 +147,16 @@ def page_fix(report: dict, prompt: str) -> dict | None:
     quote = focus.get("quote")
     if focus["state"] == "conflict":
         action = f"Check the conflict with {topic}. State the actual limit next to the offer and flag any exceptions."
+    elif buyer.BUDGET.fullmatch(focus["label"]) and (
+        offer := next(
+            (line for line in report["passages"] if buyer.PRICE.search(line) and buyer.STOCK.search(line)),
+            None,
+        )
+    ):
+        action = f"Check the active price and stock for this variant against {topic}. Mark discounts and unavailable options separately."
+        quote = offer
+    elif buyer.LIMIT.fullmatch(focus["label"]):
+        action = f"Verify {topic} for this variant. {focus['reason']}"
     elif not specific(focus):
         return None
     elif focus["state"] == "review":

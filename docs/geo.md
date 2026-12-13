@@ -19,6 +19,8 @@ You can also run explicitly approved paid tests. OpenAI, Perplexity and Claude u
 
 In **What can your page answer?**, select a planned buyer question. Read the price, size, material and policy checks beside the matched passages. A match shows where to look. Check the exact product, region and conditions before using a passage as support. A review or a competitor’s claim cannot establish what your page promises.
 
+For a limit such as “no more than 4 inches in diameter,” inspect the size table for the correct variant, measured part and unit. A width or an opening measurement alone cannot establish fit. Shortlist flags the comparison for review. For a budget question, check price and availability together. A discount on a sold-out variant may be irrelevant to the buyer.
+
 **Reported searches** uses only queries supplied with replies in the selected group and round. Paste the searches shown by the assistant with the original answer, one per line. A provider can omit searches. Check each query against its replies. The view shows up to 20 distinct searches ordered by reply count. Never enter a guess here. Put a question you want to test in the plan.
 
 Use **Page evidence** to check who is responsible for the content, what was measured, who was quoted and where a reader can verify it. For a URL, review titles, dates, repeated text and media cues when available. A narrow resize can expose layout problems. Verify the result on a real phone. These are English-language cues and do not change the page score. **Export evidence** saves all three views as text for the person editing the page.
