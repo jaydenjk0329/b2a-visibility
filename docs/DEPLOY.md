@@ -36,7 +36,8 @@ After editing the file, run `docker compose up -d --force-recreate` or restart t
 
 ## Data and backup
 
-- `runs/visibility.sqlite3` stores audit inputs, extracted excerpts, checks, task progress, linked-page research, AI reviews, saved question sets, answers, user reviews and saved product rows. Raw fetched HTML is not retained in the audit database. Files are unencrypted by this app.
+- `runs/visibility.sqlite3` stores audit inputs, extracted excerpts, checks, task progress, linked-page research, AI reviews, saved question sets, answers, user reviews, saved product rows, fixed-source tests and their rankings, independent search demand and any stored performance periods. Raw fetched HTML is not retained in the audit database. Files are unencrypted by this app.
+- The workspace API processes the contents of a site outcomes file during preview and validation. It stores only the matching totals and metadata on save. Use aggregate reports without visitor details. Full audit JSON includes owner data. GEO print and text exports require an explicit selection to include site outcome periods. Tests that you copy into an outside chat will be processed by that service.
 - Standalone robots.txt tests and multi-item catalog previews are processed on this server and left out of the audit database. Download any work you want to keep. A single product row saved in the feed editor is attached to its audit.
 - Removing an audit from History removes that report and its attached data. Other versions, shopper runs, downloaded exports, provider logs and backups are independent. Treat JSON, PDFs, source URLs and screenshots as sensitive.
 - Shopper runs, generated stores, local memory and screenshots use other files under `runs/`. The optional MongoDB integration can also persist simulation data remotely. Keep separate backups if enabled.

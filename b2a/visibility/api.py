@@ -16,6 +16,7 @@ from . import (
     identity,
     optimization,
     outcomes,
+    rankings,
     research,
     robots,
     storage,
@@ -526,3 +527,50 @@ def discard_trial(audit_id: str, answer_id: str, test_id: str):
         answer["trials"] = [item for item in answer.get("trials", []) if item["id"] != test_id]
 
     return _modify_trial(audit_id, answer_id, discard)
+
+
+_RANKING = "/audits/{audit_id}/answers/{answer_id}/trials/{test_id}/rankings"
+
+
+@router.post(_RANKING, status_code=201)
+def prepare_rankings(audit_id: str, answer_id: str, test_id: str, body: rankings.Setup):
+    return _modify_trial(
+        audit_id, answer_id, lambda r, a: rankings.prepare(r, a, trials.find(a, test_id), body)
+    )
+
+
+@router.get(_RANKING + "/{study_id}/prompts")
+def ranking_prompts(audit_id: str, answer_id: str, test_id: str, study_id: str):
+    try:
+        trial = trials.find(_answer(report(audit_id), answer_id), test_id)
+        return rankings.prompts(trial, rankings.find(trial, study_id))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post(_RANKING + "/{study_id}/orders", status_code=201)
+def record_rankings(audit_id: str, answer_id: str, test_id: str, study_id: str, body: rankings.Record):
+    def add(_, answer):
+        trial = trials.find(answer, test_id)
+        rankings.record(trial, rankings.find(trial, study_id), body)
+
+    return _modify_trial(audit_id, answer_id, add)
+
+
+@router.delete(_RANKING + "/{study_id}/last/{generation}")
+def undo_rankings(audit_id: str, answer_id: str, test_id: str, study_id: str, generation: int):
+    return _modify_trial(
+        audit_id,
+        answer_id,
+        lambda _, a: rankings.undo(rankings.find(trials.find(a, test_id), study_id), generation),
+    )
+
+
+@router.delete(_RANKING + "/{study_id}")
+def delete_rankings(audit_id: str, answer_id: str, test_id: str, study_id: str):
+    def remove(_, answer):
+        trial = trials.find(answer, test_id)
+        study = rankings.find(trial, study_id)
+        trial["rankings"].remove(study)
+
+    return _modify_trial(audit_id, answer_id, remove)

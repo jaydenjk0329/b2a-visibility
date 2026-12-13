@@ -831,7 +831,11 @@ function GeoPrint({
                       {a.trials?.map((t) => (
                         <p key={t.id}>
                           Separate test with fixed sources · {t.runs.length} paired comparisons. Excluded from
-                          discovery.
+                          discovery.{" "}
+                          {!!t.rankings?.length &&
+                            "Name and wording tests · " +
+                              t.rankings.length +
+                              ". See the test export for rankings."}
                         </p>
                       ))}
                       {a.experiment && (

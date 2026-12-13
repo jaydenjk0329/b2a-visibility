@@ -1,3 +1,4 @@
+import { rankSummary, rankRecord, type Study } from "./rankings";
 import { dateText, download, type Answer } from "./model";
 import type { Evidence, Experiment } from "./geo";
 
@@ -41,6 +42,7 @@ export type Trial = {
     title: string;
   }[];
   runs: Run[];
+  rankings?: Study[];
   order: number;
 };
 export type Prompts = { token: string; a: string; b: string };
@@ -90,6 +92,7 @@ export function trialSummary(trial: Trial) {
     "Target [" + trial.target + "] · " + trial.documents[trial.target - 1].quote,
     "Proposed edit · " + trial.proposal,
     ...trial.warnings,
+    ...(trial.rankings ?? []).flatMap(rankSummary),
     ...grouped(trial.runs).flatMap((g) => [
       g.label + " · " + g.eligible + " of " + g.total + " complete pairs",
       "Target cited · Mean linked word share · Mean position-adjusted share",
@@ -129,6 +132,7 @@ export function exportTest(trial: Trial, demo: boolean) {
       ...(Object.keys(run.ratings) as Rating[]).map((key) => dimensions[key][0] + " · " + choice(run, key)),
       run.note,
     ]),
+    ...(trial.rankings ?? []).flatMap(rankRecord),
     "\nCheck citation placement and factual support by hand. Results cannot establish search visibility, cause, clicks or sales.",
   ];
   download(

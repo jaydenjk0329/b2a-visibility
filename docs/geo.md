@@ -92,6 +92,18 @@ Only the proposed passage changes within a pair. The source number and ordering 
 
 A saved test retains the proposal it used even after you edit or remove the current proposal. Find it under **Fixed source tests** or **Review excluded replies**. Removing a recorded answer removes its saved tests. Export any work you want to retain before deleting it.
 
+## Separate the name from the wording
+
+Open a saved source test. Choose **Compare name and wording**, or **View name and wording test** if one already exists. Use comparable offers that respond to the same neutral question. An editorial article or a policy excerpt may be useful evidence for a citation test and still make a poor alternative in a product ranking.
+
+1. Choose the exact model, context and a fictional stand-in for the brand. Optional product names are replaced in each version. Preserve relevant features, quantities, price and availability. Review any warnings about the length or numbers. Ask someone else to check that both passages convey equivalent facts.
+2. Choose **Prepare ranking test**. Four prompts cross the real and invented labels with the original and revised copy. The other offers and their order stay fixed for those four prompts. Review them before sharing. Shortlist removes common links and masks known spellings, but distinctive language, addresses or product details can still reveal the brand. A fictional name may also have associations.
+3. In four fresh, independent chats on the same model with search off, use one prompt per chat. Save each ranking as an array of option numbers, best first. For example, `[2, 1, 3]` puts option 2 first. Every option must appear once. If the reply is unusable, keep that limitation in your study notes and repeat the prescribed order. Do not invent a ranking.
+4. Repeat for the next order. Shortlist shuffles the starting order, then rotates the offers through every position. It varies the order of the four prompts. With two offers this requires eight rankings. With five it requires twenty. You can leave after saving an order and resume later. **Undo last order** removes the latest set of four and hides the summary until the rotation is complete.
+5. Inspect the raw rankings and **Export test**. Each version’s position is averaged over orders. A positive revision gain means it ranked higher with the new wording. A positive name gain means it ranked higher under the real name. The difference between revision gains shows whether that particular edit behaved differently under the two labels.
+
+This is a manual preference task on supplied excerpts. It cannot verify that a respondent used the requested model or settings, establish brand bias across buyers or show that the public page can be found. Changing an experiment does not rewrite saved tests. Deleting the source test also removes its ranking records.
+
 ## Retest after a change
 
 **Test as draft** creates a separate page audit. Supply enough context to make that comparison useful. Neither a draft nor a higher readiness score changes what a public engine can access.

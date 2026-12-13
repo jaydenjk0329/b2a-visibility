@@ -1401,3 +1401,90 @@ def test_geo_brand_demand_fictional_filters_and_follow_up(page):
     button(dialog, "Review broad replies").click()
     expect(dialog.locator("h3").first).to_contain_text("Which commuter backpacks should I shortlist")
     expect(pg.locator("dialog[open]")).to_have_count(1)
+
+
+def test_geo_name_and_wording_balanced_orders_and_undo(page):
+    pg = page
+    api = start_geo(pg)
+    add_geo_reply(pg, "A Grove tote is an option for short trips.")
+    pg.set_viewport_size({"width": 390, "height": 860})
+    pg.locator(".geo-q").click()
+    dialog = pg.locator("dialog[open]").last
+    button(dialog, "Plan a page change").click()
+    dialog.locator(".geo-excerpt").first.click()
+    dialog.get_by_label("Proposed copy").fill("Cypress makes a six-liter bag for commuters.")
+    button(dialog, "Save change").click()
+    button(dialog, "Test with fixed sources").click()
+    dialog.get_by_label("Outside URL").fill("grove.example.net/tote")
+    dialog.get_by_label("Verbatim excerpt").fill("Grove sells a tote with two zip pockets.")
+    button(dialog, "Prepare prompts").click()
+    button(dialog, "Compare name and wording").click()
+    before = pg.request.get(api).json()
+    dialog.get_by_label("Assistant or model").fill("Study model")
+    dialog.get_by_label("Fictional brand name").fill("Grove")
+    button(dialog, "Prepare ranking test").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("fictional name")
+    dialog.get_by_label("Fictional brand name").fill("Elmora")
+    button(dialog, "Prepare ranking test").click()
+    expect(dialog.locator(".rank-packet")).to_have_count(4)
+    dialog.get_by_text("Review prompt A", exact=True).click()
+    expect(dialog.locator("pre").first).to_contain_text("Do not search")
+    full_prompt = dialog.get_by_role("region", name="Full ranking prompt A")
+    expect(full_prompt).to_have_attribute("tabindex", "0")
+    full_prompt.focus()
+    expect(full_prompt).to_be_focused()
+    expect(dialog.locator("pre").first).to_contain_text("Grove sells a tote")
+    assert dialog.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    for letter in "ABCD":
+        dialog.get_by_label("Ranking " + letter, exact=True).fill("[1,1]" if letter == "B" else "[1,2]")
+    button(dialog, "Save four rankings").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Reply B")
+    dialog.get_by_label("Ranking B", exact=True).fill("[1,2]")
+    button(dialog, "Save four rankings").click()
+    expect(dialog).to_contain_text("1 of 2 orders completed")
+    expect(dialog.locator(".rank-results")).to_have_count(0)
+    pg.reload()
+    pg.locator(".geo-q").click()
+    button(dialog, "View source test").click()
+    button(dialog, "View name and wording test").click()
+    expect(dialog.get_by_label("Ranking B", exact=True)).to_have_value("")
+    for letter in "ABCD":
+        dialog.get_by_label("Ranking " + letter, exact=True).fill("[1,2]")
+    button(dialog, "Save four rankings").click()
+    expect(dialog.locator(".rank-means strong")).to_have_text(["1.5"] * 4)
+    expect(dialog.locator(".rank-gains b")).to_have_text(["0"] * 5)
+    dialog.get_by_text("Inspect recorded rankings", exact=True).click()
+    expect(dialog).to_contain_text("Target rank")
+    with pg.expect_download() as file:
+        button(dialog, "Export test").click()
+    text = file.value.path().read_text()
+    assert "NAME AND WORDING TEST" in text and "8 rankings" in text and "Target rank" in text
+    expect(pg.locator("dialog[open]")).to_have_count(2)
+    button(dialog, "Undo last order").click()
+    button(dialog, "Confirm undo").click()
+    expect(dialog).to_contain_text("1 of 2 orders completed")
+    button(dialog, "Delete ranking test").click()
+    button(dialog, "Confirm deletion of ranking test").click()
+    expect(button(dialog, "Prepare ranking test")).to_be_visible()
+    button(dialog, "Back to source test").click()
+    expect(dialog.get_by_label("Reply A", exact=True)).to_be_visible()
+    after = pg.request.get(api).json()
+    assert after["metrics"] == before["metrics"] and after["summary"] == before["summary"]
+    assert len(after["answers"]) == 1 and not after["answers"][0]["trials"][0]["rankings"]
+
+
+def test_geo_name_and_wording_example_is_read_only(page):
+    pg = page
+    link(pg, "View GEO example").click()
+    pg.locator(".geo-q").first.click()
+    button(pg, "View source test").click()
+    button(pg, "View name and wording test").click()
+    dlg = pg.locator("dialog[open]").last
+    expect(dlg.locator(".rank-gains b")).to_have_text(["+0.5"] * 4 + ["0"])
+    expect(button(dlg, "Delete ranking test")).to_have_count(0)
+    expect(button(dlg, "Undo last order")).to_have_count(0)
+    for width in (320, 390, 540, 670, 850, 1140, 1440):
+        pg.set_viewport_size({"width": width, "height": 880})
+        assert dlg.evaluate("el=>el.scrollWidth<=el.clientWidth")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("dialog[open]")).to_have_count(1)

@@ -138,7 +138,7 @@ def sample_scan(report):
 
 def geo_example():
     """Two fictional collections, outside the user's data and all provider calls."""
-    from . import demand, geo, optimization, outcomes, trials
+    from . import demand, geo, optimization, outcomes, rankings, trials
     from .benchmark import Plan
 
     report = example(True)
@@ -362,6 +362,28 @@ def geo_example():
     )
     run["id"] = "example-run"
     run["created_at"] = "2026-06-02T13:25:00+00:00"
+
+    # A made-up ranking set illustrates how order and a name can trade places.
+    study = rankings.prepare(
+        report,
+        objection,
+        test,
+        rankings.Setup(engine="Example A", context="US · English", alias="Elmora", terms=["Drift"]),
+        example_id="example-ranking",
+    )
+    study["created_at"] = "2026-06-02T14:00:00+00:00"
+    for i, block in enumerate(study["blocks"]):
+        target = block["target"]
+        wins = {"named_original", "named_revision", "masked_revision"} if i == 0 else {"named_revision"}
+        replies = [
+            json.dumps([target, 3 - target] if arm in wins else [3 - target, target]) for arm in block["arms"]
+        ]
+        rankings.record(
+            test,
+            study,
+            rankings.Record(token=rankings.prompts(test, study)["token"], replies=replies),
+        )
+        block["recorded"] = f"2026-06-02T14:{10 + i * 10}:00+00:00"
 
     # Dated owner data is illustrative, independent of model, query and page score.
     for index, (start, end, clicks, views, sessions, converted, share, topics) in enumerate(

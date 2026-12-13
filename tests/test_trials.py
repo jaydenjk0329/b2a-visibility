@@ -201,3 +201,45 @@ def test_example_has_one_saved_comparison_and_cannot_be_edited(trial_workspace):
     endpoint = ROOT + "/geo-example/answers/" + a["id"] + "/trials/" + trial["id"]
     assert c.get(endpoint + "/prompts").status_code == 200
     assert c.delete(endpoint).status_code == 404
+
+
+def test_rankings_persist_separately_and_reject_duplicate_submission(trial_workspace):
+    c, path, base, body = trial_workspace
+    baseline = c.get(path).json()
+    t = c.post(base + "/trials", json=body).json()["answers"][0]["trials"][0]
+    endpoint = base + "/trials/" + t["id"] + "/rankings"
+    setup = {"alias": "Elmora", "engine": "Study model", "context": "English, search off"}
+    assert c.post(endpoint, json=setup | {"alias": "Drift"}).status_code == 409
+    assert c.post(endpoint, json=setup | {"terms": ["Unknown"]}).status_code == 409
+    created = c.post(endpoint, json=setup)
+    assert created.status_code == 201, created.text
+
+    def study(result):
+        return result.json()["answers"][0]["trials"][0]["rankings"][0]
+
+    initial = study(created)
+    uri = endpoint + "/" + initial["id"]
+    assert c.delete(uri + "/last/0").status_code == 409
+    a = c.get(uri + "/prompts").json()
+    assert len(a["prompts"]) == 4
+    # The frozen comparison survives later changes to the proposal.
+    assert c.delete(base + "/experiment").status_code == 200
+    assert c.get(uri + "/prompts").json() == a
+    record = {"token": a["token"], "replies": ["[1,2]"] * 4}
+    assert c.post(uri + "/orders", json=record | {"replies": ["[1,2]"] * 3}).status_code == 422
+    assert c.post(uri + "/orders", json=record | {"replies": ["[1,1]"] * 4}).status_code == 409
+    first = c.post(uri + "/orders", json=record)
+    assert first.status_code == 201 and study(first)["summary"] is None
+    assert c.post(uri + "/orders", json=record).status_code == 409
+    b = c.get(uri + "/prompts").json()
+    assert b["token"] != a["token"]
+    scored = c.post(uri + "/orders", json=record | {"token": b["token"]})
+    assert scored.status_code == 201 and study(scored)["summary"]["interaction"] == 0
+    assert c.get(uri + "/prompts").status_code == 409
+    assert c.delete(uri + "/last/1").status_code == 409
+    assert study(c.delete(uri + "/last/2"))["summary"] is None
+    state = c.get(path).json()
+    assert state["summary"] == baseline["summary"] and state["metrics"] == baseline["metrics"]
+    assert len(state["answers"]) == 1 and not state["answers"][0]["trials"][0]["runs"]
+    assert not c.delete(uri).json()["answers"][0]["trials"][0]["rankings"]
+    assert c.delete(uri).status_code == 409

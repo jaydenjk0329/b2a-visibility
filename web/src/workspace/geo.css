@@ -463,3 +463,17 @@
  .sl-switch.demand-switch { max-width:100%; }
  .sl-switch.demand-switch button { padding:6px 8px; font-size:13px; white-space:normal; }
 }
+
+.rank-packet { display:grid; gap:10px; padding:15px; border-radius:12px; border:1px solid var(--sl-line); }
+.rank-packet summary { font-size:14px; color:var(--sl-green); }
+.rank-packet pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font:13px/1.52 ui-monospace,monospace; padding:12px; border-radius:8px; background:var(--sl-shade); }
+.rank-progress progress { display:block; width:100%; height:8px; margin-top:8px; accent-color:var(--sl-green); }
+.rank-progress p { margin-top:5px; }
+.rank-means { display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.rank-means>div { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:14px; background:#eaf5ee; border-radius:12px; font-size:14px; }
+.rank-means>div:nth-child(n+3) { background:#e9f2f4; --bar:#23788c; }
+.rank-means strong { font-size:23px; font-weight:570; }
+.rank-means .geo-track { background:#d6e5dd; }
+.rank-gains>div { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:10px 0; border-bottom:1px solid var(--sl-line); font-variant-numeric:tabular-nums; font-size:14px; }
+.rank-gains b { font-weight:610; color:var(--sl-ink); }
+@media(max-width:440px){ .rank-means>div { font-size:13px; padding:11px; } }

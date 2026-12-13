@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Download, Plus, Trash2 } from "lucide-react";
 import { CopyButton, Loading, Modal, Notice } from "./UI";
 import { auditPath, dateText, message, useResource, type Answer } from "./model";
+import { GeoRankings } from "./GeoRankings";
 import { methods, type GeoProps } from "./geo";
 import {
   choice,
@@ -17,7 +18,7 @@ import {
 
 type Props = GeoProps & { answer: Answer; options?: TrialOptions; close: () => void };
 type View = Props & { trial: Trial; done: () => void };
-type Stage = "new" | "record" | "review";
+type Stage = "new" | "record" | "review" | "rankings";
 type Extra = { url: string; quote: string };
 
 const endpoint = (a: Answer) => "answers/" + a.id + "/trials";
@@ -544,6 +545,12 @@ export function GeoTrials(props: Props) {
     }
   }
   const selected = { ...props, trial, done: () => change("review") };
+  if (trial && phase === "rankings")
+    return (
+      <Modal title="Name and wording test" close={close} busy={busy} wide>
+        <GeoRankings {...props} trial={trial} back={() => change()} />
+      </Modal>
+    );
   return (
     <Modal title="Test with fixed sources" close={close} busy={busy} wide>
       <div className="geo-trial-intro" ref={top}>
@@ -613,6 +620,12 @@ export function GeoTrials(props: Props) {
                   </button>
                 )}
               </div>
+              {(!report.demo || trial.rankings?.length) && (
+                <button className="sl-link" type="button" disabled={busy} onClick={() => change("rankings")}>
+                  {trial.rankings?.length ? "View name and wording test" : "Compare name and wording"}{" "}
+                  <ArrowRight size={15} />
+                </button>
+              )}
               <button className="sl-link" type="button" onClick={() => exportTest(trial, report.demo)}>
                 <Download size={15} />
                 Export test
@@ -639,7 +652,11 @@ export function GeoTrials(props: Props) {
                     onClick={() => (remove ? void discard() : confirm(true))}
                   >
                     <Trash2 size={15} />
-                    {remove ? "Delete the test and all its pairs" : "Delete test"}
+                    {remove
+                      ? trial.rankings?.length
+                        ? "Delete the test, pairs and rankings"
+                        : "Delete the test and all its pairs"
+                      : "Delete test"}
                   </button>
                   {remove && (
                     <button className="sl-link" disabled={busy} onClick={() => confirm(false)}>
