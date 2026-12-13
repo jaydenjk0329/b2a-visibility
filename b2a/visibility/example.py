@@ -138,7 +138,7 @@ def sample_scan(report):
 
 def geo_example():
     """Two fictional collections, outside the user's data and all provider calls."""
-    from . import geo, optimization, outcomes, trials
+    from . import demand, geo, optimization, outcomes, trials
     from .benchmark import Plan
 
     report = example(True)
@@ -386,4 +386,15 @@ def geo_example():
             observation["id"] = f"period-{entry.kind}-{index}"
             observation["created_at"] = end + "T16:00:00+00:00"
     report["outcomes"].sort(key=lambda row: (row["end"], row["kind"] == "google_ai"), reverse=True)
+    reference = demand.Reference(
+        market="United States",
+        sector="Commuter backpacks",
+        source="Fictional keyword study",
+        start="2025-05-01",
+        end="2026-04-30",
+        volumes={"Fieldwork": 850, "Junction": 14000, "Bridge": 4500},
+    ).model_dump(mode="json")
+    report["demand"] = {
+        demand.scope("Fieldwork", peers, "US · English"): {**reference, "id": geo.key(reference)}
+    }
     return report

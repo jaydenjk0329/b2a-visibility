@@ -441,3 +441,25 @@
 .outcome-share { grid-column:1 / -1; border-top:1px solid var(--sl-line); padding-top:13px; display:flex; flex-wrap:wrap; gap:6px 17px; align-items:center; }
 .outcome-share small { font-size:13px; color:var(--sl-muted); }
 .outcome-share input { flex-shrink:0; }
+
+.demand-group { border-left:3px solid #77b19a; padding-left:12px; }
+.demand-intent .outcome-stat { display:flex; flex-direction:column; gap:5px; align-items:flex-start; }
+.demand-intent .outcome-stat + .outcome-stat { background:#eaf3f5; }
+.demand-intent .sl-link { margin-top:7px; }
+.demand-row { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1.4fr) minmax(0,.7fr); gap:14px; padding:12px 0; align-items:center; font-size:14px; font-variant-numeric:tabular-nums; text-align:right; border-bottom:1px solid var(--sl-line); overflow-wrap:anywhere; }
+.demand-row:has(> :nth-child(4)) { grid-template-columns:minmax(0,1.1fr) minmax(0,1.4fr) minmax(0,.65fr) minmax(0,.85fr); }
+.demand-row:first-child { color:var(--sl-muted); font-size:13px; padding-top:2px; }
+.demand-row > :is(:first-child,:nth-child(2)){ text-align:left; }
+.demand-row .geo-track { margin:5px 0; }
+.demand-row .geo-track i { background:#408170; }
+.demand-row:nth-child(2) .geo-track i { background:var(--sl-green); }
+.demand-row small { font-size:12px; display:block; }
+.demand-source,.demand-method { font-size:14px; color:var(--sl-muted); }
+.demand-method summary { color:var(--sl-green); font-weight:540; }
+.demand-method p { margin-top:9px; }
+@media(max-width:550px){
+ .demand-row { font-size:13px; gap:7px; }
+ .demand-row:first-child { font-size:12px; }
+ .sl-switch.demand-switch { max-width:100%; }
+ .sl-switch.demand-switch button { padding:6px 8px; font-size:13px; white-space:normal; }
+}

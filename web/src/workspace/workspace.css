@@ -139,6 +139,8 @@
 }
 .workspace .sl-modal > div { padding: 26px; gap: 19px; }
 .workspace .sl-modal.wide { width: min(94vw,620px); }
+.sl-modal > .sl-stack > .sl-between:first-child { flex-wrap: nowrap; }
+.sl-modal > .sl-stack > .sl-between:first-child h2 { min-width: 0; text-wrap: balance; }
 .sl-modal::backdrop { background: #08201963; backdrop-filter: blur(3px); }
 body:has(.sl-modal[open]) { overflow: hidden; }
 .sl-modal .sl-stack.sl-stack fieldset { gap: 16px; }

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { outcomeSummary } from "./outcomes";
 import { GeoOutcomes, OutcomeCard } from "./GeoOutcomes";
+import { GeoDemand } from "./GeoDemand";
 import { GeoIdentity } from "./GeoIdentity";
 import { GeoCoverage } from "./GeoCoverage";
 import { AddAnswer } from "./Answers";
@@ -243,7 +244,7 @@ function Questions({ group, open, answers }: { group: Group; open: Open; answers
   );
 }
 
-function BrandPresence({ group }: { group: Group }) {
+function BrandPresence({ group, explore }: { group: Group; explore: () => void }) {
   const [share, toggle] = useState(false);
   const ordered = [...group.names].sort((a, b) => b.hits - a.hits);
   return (
@@ -281,6 +282,9 @@ function BrandPresence({ group }: { group: Group }) {
           ? "Each tracked name counts once per reply. Shares describe these names only."
           : "Each bar shows the replies naming that brand. One reply can mention several brands."}
       </p>
+      <button type="button" className="sl-link" onClick={explore}>
+        Buyer context and demand <ArrowRight size={15} />
+      </button>
     </section>
   );
 }
@@ -873,6 +877,7 @@ export function Geo(props: GeoProps) {
   const [key, select] = useState("");
   const [newRound, start] = useState(false);
   const [identity, configure] = useState(false);
+  const [demand, showDemand] = useState(false);
   const [outcomes, showOutcomes] = useState(false);
   const [sharedPeriods, includePeriods] = useState("");
   const periodList = [report.id, ...(report.outcomes ?? []).map((r) => r.id)].join("/");
@@ -1137,7 +1142,7 @@ export function Geo(props: GeoProps) {
                 <IntentTable group={group} />
               </div>
               <div className="sl-stack">
-                <BrandPresence group={group} />
+                <BrandPresence group={group} explore={() => showDemand(true)} />
                 <div ref={sources} tabIndex={-1} className="geo-jump">
                   <SourceList
                     key={group.round_id + group.key}
@@ -1272,6 +1277,7 @@ export function Geo(props: GeoProps) {
         )}
         {source && <SourceReview {...props} link={source} close={() => review(undefined)} />}
       </div>
+      {demand && group && <GeoDemand {...props} group={group} open={view} close={() => showDemand(false)} />}
       <GeoPrint
         report={report}
         round={round}

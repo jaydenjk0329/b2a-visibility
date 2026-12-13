@@ -55,6 +55,20 @@ Any one brand counts at most once per reply. A neutral mention and a negative me
 
 For an inline link, Shortlist divides words in its sentence among distinct linked URLs. The position adjustment multiplies each contribution by `exp(−i / N)` where `i` starts at zero and `N` is the number of sentences. The dashboard reports the arithmetic mean for replies with a positionable official link. A separate source list supplies no position. These estimates adapt the [original GEO study](https://arxiv.org/html/2311.09735v3#S2.SS2.SSS1). They cannot verify which source supports a claim or how a system retrieved it.
 
+## Compare broad and specific buyer needs
+
+Open **Brand presence → Buyer context and demand** on a set of eligible answers. Start with the broad and specific cards and read the actual replies. Try a realistic buyer constraint such as carry-on dimensions. Vary one condition at a time in the question. A segment label alone does not change what a model sees.
+
+Each exact question carries equal weight here. Shortlist first calculates the fraction of replies mentioning a name for that question. It averages those fractions across questions. One exact text tagged both broad and specific stays in the overall calculation and out of both intent groups. The main dashboard still reports the fraction of replies. The two rates can differ when some questions get more repeats.
+
+**Add search demand** accepts average monthly branded keyword volumes for a single category, source, market and time window. Use a comparable source independent of these replies. An unknown volume stays blank. Zero records a measured zero. The reference is shared across rounds and models with the same tracked names and collection context within this audit. Changing a reference recalculates the comparison for these groups. It never changes the underlying observations or score. A reference applies only to the names you supplied. Check names with unrelated meanings before using the figures.
+
+- A brand’s index is 100 times its question-weighted rate divided by the mean rate across these names. An index of 100 is average among tracked brands in this view. With no mentions the index is unavailable.
+- Where at least three names have a complete reference with distinct volumes and there are mentions, the method details show a descriptive line. The slope uses ordinary least squares on brand mention rates in percentage points versus `log10(1 + monthly searches)`. A tenfold increase in one plus volume is one unit on this scale. A second calculation retains only brands mentioned in at least five replies in the selected view, if enough remain.
+- For 10 to 1,000 unique questions the app resamples whole questions 1,000 times, preserving all brands and all replies for each sampled question. The middle 95% shows sensitivity to this particular question mix. The display thresholds are local choices. Neither resampling nor a fitted line makes a small watchlist representative of an industry.
+
+Use **Export comparison** for a separate file with the selected model, round, labels, rates and source. It includes the supplied volumes. The overall GEO text report omits the reference. Keep commercial data private. Check any pattern on new questions before acting on it. These figures cannot isolate the effect of a brand name, estimate market share or prove that editing a page caused an increase.
+
 ## Investigate one miss
 
 - Open a buyer question and read the full reply. Check the cited URLs, named competitors and any search queries actually reported by the provider. Look for mismatches between a brand mention and the buyer’s real constraints.

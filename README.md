@@ -20,6 +20,8 @@ Open [GEO projects](http://127.0.0.1:4620/#geo), the [fictional GEO walkthrough]
 
 [The GEO guide](docs/geo.md) walks through checking evidence for planned questions and reported searches, free imports, optional provider runs, reviewing recommendations, identifying outside sources, comparing Google organic results, testing an edit and measuring matched retests. A mention, a citation and a recommendation each have their own denominator. Page readiness stays separate from all three.
 
+The [buyer context comparison](docs/geo.md#compare-broad-and-specific-buyer-needs) gives each question equal weight. Compare broad questions with specific needs, then add independent branded-search volumes if available.
+
 In **Site outcomes**, add Search Console pages, query groups or referral sessions by hand or from a CSV or TSV. [Compare matching periods](docs/geo.md#compare-search-and-referral-outcomes) and turn a reported topic into a new buyer question. These optional totals stay separate from model answers.
 
 ## Investigate a page

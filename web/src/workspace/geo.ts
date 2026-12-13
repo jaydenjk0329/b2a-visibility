@@ -36,6 +36,7 @@ export type SourceMix = {
 };
 export type GeoData = {
   source_mix: { all: SourceMix; competing: SourceMix };
+  demand_scope: string;
   key: string;
   round_id: string;
   search_setting: SearchSetting;

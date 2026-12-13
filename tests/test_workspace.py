@@ -1333,3 +1333,71 @@ def test_geo_outcomes_walkthrough_read_only(page):
         pg.set_viewport_size({"width": width, "height": 850})
         assert dialog.evaluate("e=>e.scrollWidth<=e.clientWidth")
         no_overflow(pg)
+
+
+def test_geo_brand_demand_is_separate_and_removable(page):
+    pg = page
+    pg.set_viewport_size({"width": 390, "height": 830})
+    api = start_geo(pg)
+    add_geo_reply(pg, "Grove has padded straps. Cypress has a secure zipper.")
+    before = pg.request.get(api).json()
+    button(pg, "Buyer context and demand").click()
+    dialog = pg.locator("dialog[open]").last
+    expect(dialog.locator(".demand-row")).to_have_count(3)
+    button(dialog, "Add search demand").click()
+    dialog.get_by_label("Market", exact=True).fill("United States")
+    dialog.get_by_label("Data source").fill("Independent panel report")
+    dialog.get_by_label("Start date").fill("2025-03-01")
+    dialog.get_by_label("End date").fill("2026-02-28")
+    dialog.get_by_label("Cypress", exact=True).fill("0")
+    button(dialog, "Save demand").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("at least two")
+    dialog.get_by_label("Grove", exact=True).fill("14000")
+    button(dialog, "Save demand").click()
+    expect(dialog.locator(".demand-source")).to_contain_text("Independent panel report")
+    expect(dialog.locator(".demand-row").last).to_contain_text("14,000")
+    pg.reload()
+    button(pg, "Buyer context and demand").click()
+    expect(dialog.locator(".demand-row").last).to_contain_text("14,000")
+    button(dialog, "Edit search demand").click()
+    expect(dialog.get_by_label("Cypress", exact=True)).to_have_value("0")
+    dialog.get_by_label("Cypress", exact=True).fill("230")
+    button(dialog, "Update demand").click()
+    expect(dialog.locator(".demand-row").nth(1)).to_contain_text("230")
+    button(dialog, "Remove demand").click()
+    button(dialog, "Remove from all matching rounds").click()
+    expect(button(dialog, "Add search demand")).to_be_visible()
+    after = pg.request.get(api).json()
+    assert (
+        after["metrics"] == before["metrics"]
+        and after["summary"] == before["summary"]
+        and not after["demand"]
+    )
+
+
+def test_geo_brand_demand_fictional_filters_and_follow_up(page):
+    pg = page
+    link(pg, "View GEO example").click()
+    button(pg, "Buyer context and demand").click()
+    dialog = pg.locator("dialog[open]").last
+    expect(dialog.locator(".demand-intent strong")).to_have_text(["0%", "100%"])
+    expect(dialog.locator(".demand-row").nth(1)).to_contain_text("75%")
+    expect(button(dialog, "Edit search demand")).to_have_count(0)
+    button(dialog, "Broad").click()
+    expect(dialog.locator(".demand-row").nth(1)).to_contain_text("0%")
+    button(dialog, "Specific").click()
+    expect(dialog.locator(".demand-row").nth(1)).to_contain_text("100%")
+    dialog.locator(".demand-method summary").click()
+    expect(dialog.locator(".demand-method")).to_contain_text("-48.32")
+    for width in (320, 390, 525, 640, 760, 940, 1140, 1440):
+        pg.set_viewport_size({"width": width, "height": 850})
+        assert dialog.evaluate("e=>e.scrollWidth<=e.clientWidth")
+        no_overflow(pg)
+    with pg.expect_download() as download:
+        button(dialog, "Export comparison").click()
+    text = download.value.path().read_text()
+    assert "Fictional example" in text and "Fictional keyword study" in text
+    assert "Mention rate 75%" in text and "Slope -48.32" in text
+    button(dialog, "Review broad replies").click()
+    expect(dialog.locator("h3").first).to_contain_text("Which commuter backpacks should I shortlist")
+    expect(pg.locator("dialog[open]")).to_have_count(1)

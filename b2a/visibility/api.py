@@ -11,6 +11,7 @@ from . import (
     answers,
     benchmark,
     catalog,
+    demand,
     geo,
     identity,
     optimization,
@@ -318,6 +319,38 @@ def attach_samples(audit_id: str, body: benchmark.Samples):
 def new_round(audit_id: str, body: geo.Round):
     try:
         return _required(storage.update(audit_id, lambda r: geo.begin(r, body)))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/audits/{audit_id}/rounds/{round_id}/groups/{key}/demand")
+def demand_report(audit_id: str, round_id: str, key: str):
+    snapshot = report(audit_id)
+    for group in snapshot["metrics"]["groups"]:
+        if group["round_id"] == round_id and group["key"] == key:
+            return demand.compare(group, snapshot.get("demand", {}).get(group["demand_scope"]))
+    raise HTTPException(404, "Choose an existing model and round with eligible replies.")
+
+
+@router.put("/audits/{audit_id}/demand/{scope}")
+def save_demand(audit_id: str, scope: str, body: demand.Save):
+    def store(raw):
+        groups = _present(raw)["metrics"]["groups"]
+        eligible = next((g for g in groups if g["demand_scope"] == scope), None)
+        if eligible is None:
+            raise ValueError("Refresh the report and check the brand list and context.")
+        demand.replace(raw, eligible, body)
+
+    try:
+        return _required(storage.update(audit_id, store))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.delete("/audits/{audit_id}/demand/{scope}/{record_id}")
+def delete_demand(audit_id: str, scope: str, record_id: str):
+    try:
+        return _required(storage.update(audit_id, lambda r: demand.remove(r, scope, record_id)))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

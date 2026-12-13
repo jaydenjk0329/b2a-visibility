@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import geo
+from . import demand, geo
 from .answers import ImportAnswer, Name, Question, in_prompt, mentioned
 from .audit import Brief
 from .extract import clean
@@ -261,6 +261,7 @@ def metrics(answers: list[dict], source_notes: dict | None = None) -> dict:
         summaries.append(
             {
                 "key": geo.key((provider, engine, mode, brand, peers, setting, context, identity)),
+                "demand_scope": demand.scope(brand, peers, context),
                 "round_id": collection,
                 "search_setting": setting,
                 "context": context,

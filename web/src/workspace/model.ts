@@ -1,3 +1,4 @@
+import type { Demand } from "./GeoDemand";
 import type { Outcome } from "./outcomes";
 import type { Trial } from "./trials";
 import type { SearchSetting, Experiment, Organic, Round, SourceNote } from "./geo";
@@ -125,6 +126,7 @@ export interface Row extends Snapshot {
 }
 export interface Report extends Snapshot {
   outcomes?: Outcome[];
+  demand?: Record<string, Demand>;
   rounds: Round[];
   coverage_version: string;
   publisher?: {
