@@ -128,7 +128,7 @@ def test_new_report_is_bound_to_same_target_and_site_reports_omit_raw_html(clien
         "fetch",
         lambda u, **kw: network.Page(u, 200, html) if u == url else network.Page(u, 404, b""),
     )
-    monkeypatch.setattr(network, "render", lambda page: network.Render())
+    monkeypatch.setattr(network, "render", lambda page, **kwargs: network.Render())
     response = client.post(AUDITS, json={"url": "shop.example.org/p"})
     assert response.status_code == 201
     assert "hidden_private_text" not in response.text
@@ -399,7 +399,7 @@ def test_saved_url_is_not_replaced_with_a_description_or_arbitrary_address(clien
         "fetch",
         lambda u, **kw: network.Page(u, 200, b"<h1>Bag</h1>") if u == url else network.Page(u, 404, b""),
     )
-    monkeypatch.setattr(network, "render", lambda page: network.Render())
+    monkeypatch.setattr(network, "render", lambda page, **kwargs: network.Render())
     report = client.post(AUDITS, json={"url": url, "prompt": "A work bag under $50"}).json()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-placeholder")
     calls = []

@@ -470,9 +470,10 @@ function ReportView({ initial, settings, tab }: Props & { initial: Report }) {
             </button>
           </Notice>
         )}
-        {!report.method && (
+        {(report.method ?? 0) < 3 && (
           <Notice>
-            This report used earlier scoring rules. Rerun to check exclusions and conflicting evidence.
+            This saved report uses earlier checks. Rerun to compare stock, rendered offers and supporting
+            evidence.
           </Notice>
         )}
         {report.checks.some((c) => c.hold) && (

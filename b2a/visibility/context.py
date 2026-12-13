@@ -110,6 +110,32 @@ def scoped(text: str, match: re.Match, title: str = "") -> tuple[str, str, str]:
 
 def constraint(prompt_term: str, pattern: re.Pattern, text: str, title: str) -> tuple[str, str, str]:
     """Combine multiple mentions. Never allow one positive to erase a limitation."""
+    if avoid := re.fullmatch(
+        r"(?:without|no) (leather|wool|latex|cotton|fur|suede|nylon|silk|polyester|plastic)",
+        prompt_term,
+        re.I,
+    ):
+        material = re.escape(avoid[1])
+        direct = re.compile(
+            r"\b(?:genuine|real|100%|made (?:with|of|from)|contains?|material:)\s+(?:genuine |real )?"
+            + material
+            + r"\b",
+            re.I,
+        )
+        for mention in direct.finditer(text):
+            state, _, quote = scoped(text, mention, title)
+            if (
+                state == "found"
+                and not pattern.search(text)
+                and not re.search(
+                    r"\b(?:alternative|vegan|imitat\w*|faux|synthetic|free of|not|without|no)\b|[- ]free\b",
+                    quote,
+                    re.I,
+                )
+            ):
+                return "conflict", "This item names a material the buyer excluded.", quote
+            return "review", "Verify whether this material belongs to the selected item.", quote
+
     matches = []
     for candidate in pattern.finditer(text):
         matches.append(scoped(text, candidate, title))
@@ -160,10 +186,38 @@ def coverage(brand: str, text: str) -> Coverage:
     mentions = phrase(brand)
     candidates = []
     incentive = bool(_INCENTIVE.search(text))
-    for match in mentions.finditer(text):
-        left = max(0, match.start() - 70)
-        right = min(len(text), match.end() + 240)
-        quote = clean(text[left:right])
+    lines = sentences(text)
+    for i, line in enumerate(lines):
+        match = mentions.search(line)
+        if not match:
+            continue
+        # A round-up may discuss two competing items a sentence apart. Keep
+        # evidence tied to a named subject or an immediate pronoun follow-up.
+        quote = line[max(0, match.start() - 70) : match.end() + 240]
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if re.match(
+            r"^(?:it\b|this (?:one|model|product|item|bag)\b|"
+            r"(?:we|i) (?:would |do |did |can |could )?(?:not |never )?"
+            r"(?:test(?:ed)?|tried|recommend|avoid|use|used) (?:it|this one)\b)",
+            following,
+            re.I,
+        ):
+            quote = clean(quote + " " + following[:180])
+        # Explicit contrast can move the subject mid-sentence.
+        if re.search(
+            r"\b(?:unlike|versus|vs\.?|compared (?:with|to)|whereas|while)\b",
+            quote,
+            re.I,
+        ):
+            candidates.append(
+                Coverage(
+                    "mention",
+                    "Comparison mentions the brand. Verify which item was tested.",
+                    quote,
+                    incentive,
+                )
+            )
+            continue
         if _ADVERSE.search(quote):
             return Coverage("adverse", "Potential criticism or contradictory evidence.", quote, incentive)
         if _UNTESTED.search(quote):
@@ -187,7 +241,8 @@ def coverage(brand: str, text: str) -> Coverage:
 
 def evidence_sentences(text: str, marker: re.Pattern, measurement: re.Pattern) -> list[dict]:
     rows = []
-    for line in sentences(text):
+    lines = sentences(text)
+    for i, line in enumerate(lines):
         if not marker.search(line):
             continue
         reason = "Testing or attribution language needs a result or a specific source."
@@ -199,7 +254,37 @@ def evidence_sentences(text: str, marker: re.Pattern, measurement: re.Pattern) -
             line,
             re.I,
         ):
-            kind, reason = "measured", "A test or method and a quantity appear in the same sentence."
+            # Duration and sample size describe the method. A finding must
+            # also be observable before this earns full evidence credit.
+            next_line = lines[i + 1] if i + 1 < len(lines) else ""
+            outcome = re.compile(
+                r"\b(?:stayed|remained|lasted|held up|survived|broke|failed|passed|leaked|"
+                r"recorded|lost|gained|outperformed|averaged|increased|decreased|reduced|improved|"
+                r"(?:showed|found|observed|returned|yielded) (?:that |an? )?[^.!?]{0,50}\d|"
+                r"measured (?:at |an? )?\d+(?:\.\d+)?\s*(?:%|kg|g|cm|mm|inches|ms|minutes|hours|days)\b|"
+                r"\d+(?:\.\d+)?% (?:of |faster|slower|less|more|lower|higher))",
+                re.I,
+            )
+            if (
+                not outcome.search(line)
+                and re.match(
+                    r"^(?:it|they|we|our (?:test|results?)|the (?:lining|product|item|material|sample|result))\b",
+                    next_line,
+                    re.I,
+                )
+                and outcome.search(next_line)
+            ):
+                line += " " + next_line
+            if outcome.search(line):
+                kind, reason = (
+                    "measured",
+                    "A test, quantity and possible outcome appear together. Verify the result.",
+                )
+            else:
+                kind, reason = (
+                    "method",
+                    "A test and quantity appear together, but the outcome needs verification.",
+                )
         elif re.search(r"\baccording to\b", line, re.I):
             reason = "Attribution alone cannot substantiate a claim."
         rows.append({"kind": kind, "quote": line[:350], "reason": reason})

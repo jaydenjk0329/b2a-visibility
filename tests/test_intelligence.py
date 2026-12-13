@@ -12,7 +12,7 @@ from b2a.visibility.extract import extract
 URL = "https://carry.example.com/mini"
 SOURCE = "https://review.example.org/test"
 PROMPT = "Find a backpack under $120 that fits a 16-inch laptop with free returns."
-COPY = "Fits a 16-inch laptop. Free returns. Unlike the Mini Lite, this has a padded sleeve. We tested the sleeve in a 10-minute rain trial."
+COPY = "Fits a 16-inch laptop. Free returns. Unlike the Mini Lite, this has a padded sleeve. We tested the sleeve in a 10-minute rain trial and it stayed dry."
 OTHER = "Fits laptops up to 13 inches only. For a 16-inch laptop, choose the larger Pro backpack instead of the Mini. Free returns on the Pro only. We tested the sleeve in a 10-minute rain trial."
 GOOD = "We tested the Fieldwork Mini and recommend it."
 BAD = "We tested the Fieldwork Mini and advise against buying it. It leaked in our rain test."
@@ -114,7 +114,8 @@ def test_claim_requires_associated_measurement():
         "We tested it.",
     ]:
         assert checks.proof(phrase, phrase, [])["status"] == "partial"
-    assert checks.proof("We tested the bag for 30 days.", "We tested", [])["status"] == "pass"
+    assert checks.proof("We tested the bag for 30 days.", "We tested", [])["status"] == "partial"
+    assert checks.proof("We tested the bag for 30 days. It leaked.", "We tested", [])["status"] == "pass"
 
 
 def test_site_crawl_keeps_policy_and_competitor_evidence_separate(monkeypatch):
@@ -265,7 +266,11 @@ def test_http_regression_including_real_render(monkeypatch, tmp_path, copy, revi
         )
         assert r.status_code == 201, r.text[:300]
         report = r.json()
-        assert report["facts"]["rendered"], report["facts"]["render_note"]
+        if "User-agent: *\nDisallow: /" in robots:
+            assert report["facts"]["rendered"] is None and report["facts"]["http"] is None
+            assert "ShortlistAudit" in report["warning"]
+        else:
+            assert report["facts"]["rendered"], report["facts"]["render_note"]
         assert {c["id"] for c in report["checks"] if c.get("hold")} == hold
         assert report["summary"]["score"] == (None if hold else 100)
         assert client.get("/api/visibility/audits/" + report["id"]).json()["summary"] == report["summary"]

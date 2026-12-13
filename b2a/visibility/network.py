@@ -210,10 +210,10 @@ def fetch(
     deadline = time.monotonic() + timeout
     url = normalize_url(url)
     for _ in range(6):
-        if allowed and not allowed(url):
-            raise InvalidURL("Navigation is outside the permitted site.")
         if origin and urlsplit(url)[:2] != urlsplit(origin)[:2]:
             raise InvalidURL("Only same-origin resources can be replayed.")
+        if allowed and not allowed(url):
+            raise InvalidURL("Navigation is outside the permitted site.")
         response, location = _get(url, deadline, limit)
         if response.status not in REDIRECTS or not location:
             return response
@@ -230,6 +230,8 @@ class Render:
     html: str = ""
     text: str = ""
     note: str = ""
+    restrictions: tuple[str, ...] = ()
+    shadow_links: tuple[tuple[str, str], ...] = ()
 
 
 def isolated_browser(pw):
@@ -255,7 +257,7 @@ def isolated_browser(pw):
     return browser, context
 
 
-def render(page: Page) -> Render:
+def render(page: Page, *, allowed: Callable[[str], bool] | None = None) -> Render:
     """Replay the original response in a fresh, network-isolated context.
 
     A bounded number of same-origin, read-only resources are fulfilled through
@@ -290,7 +292,11 @@ def render(page: Page) -> Render:
                     resources += 1
                     try:
                         asset = fetch(
-                            request.url, origin=page.url, timeout=min(remaining, 2), limit=1_000_000
+                            request.url,
+                            origin=page.url,
+                            timeout=min(remaining, 2),
+                            limit=1_000_000,
+                            allowed=allowed,
                         )
                         if asset.status == 200:
                             route.fulfill(
@@ -307,8 +313,14 @@ def render(page: Page) -> Render:
             tab.wait_for_timeout(600)
             text = tab.locator("body").inner_text(timeout=1700)[:150_000]
             html = tab.locator("html").evaluate("(el) => el.outerHTML.slice(0, 3000000)", timeout=1700)
+            # outerHTML omits open shadow trees. Playwright's CSS locator
+            # reaches them without following links or triggering interaction.
+            shadow_links = tab.locator("a[href]").evaluate_all("""
+                nodes => nodes.filter(node => node.getRootNode() instanceof ShadowRoot)
+                    .slice(0, 100).map(node => [node.textContent.slice(0,130), (node.getAttribute("href") || "").slice(0,2501)])
+            """)
             browser.close()
             note = f"Limited render skipped {skipped} script, style or data requests." if skipped else ""
-            return Render(html, text, note)
+            return Render(html, text, note, shadow_links=tuple((label, href) for label, href in shadow_links))
     except Exception:
         return Render(note="Browser comparison unavailable. The audit used the initial HTML.")

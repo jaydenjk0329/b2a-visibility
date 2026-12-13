@@ -66,6 +66,19 @@ export function Feed({
     value: String(row[key] ?? ""),
     onChange: (e: { target: { value: string } }) => patch({ [key]: e.target.value }),
   });
+  const optional = (key: keyof FeedRow) => ({
+    value: String(row[key] ?? ""),
+    onChange: (e: { target: { value: string } }) => patch({ [key]: e.target.value || undefined }),
+  });
+  const numberField = (key: "return_deadline_in_days" | "review_count") => ({
+    value: row[key] ?? "",
+    type: "number",
+    step: 1,
+    min: key === "review_count" ? 0 : 1,
+    max: Number.MAX_SAFE_INTEGER,
+    onChange: (e: { target: { value: string } }) =>
+      patch({ [key]: e.target.value === "" ? undefined : Number(e.target.value) }),
+  });
   async function save(e: FormEvent) {
     e.preventDefault();
     if (report.demo || busy) return;
@@ -100,8 +113,8 @@ export function Feed({
           <span className="sl-small">US store · US delivery · USD</span>
         </div>
         <p className="sl-sub">
-          Prepare a direct-seller row or check a JSONL catalog for OpenAI product discovery. Review the live
-          offer before downloading. Nothing gets submitted.
+          Prepare a product row or check a JSONL, CSV or TSV file for OpenAI product discovery. Confirm the
+          live offer before downloading. Nothing gets submitted.
         </p>
       </div>
       {report.demo && (
@@ -128,6 +141,7 @@ export function Feed({
             <label>
               Title
               <input required maxLength={250} {...field("title")} />
+              {row.title.length > 150 && <span>Aim for 150 characters or fewer.</span>}
             </label>
             <label>
               Brand
@@ -175,6 +189,111 @@ export function Feed({
               <input maxLength={250} {...field("mpn")} />
             </label>
           </div>
+          <details className="feed-options">
+            <summary>Search eligibility, pricing and returns</summary>
+            <div className="sl-grid2">
+              <label>
+                Search eligibility
+                <select
+                  value={String(row.is_eligible_search ?? "")}
+                  onChange={(e) =>
+                    patch({
+                      is_eligible_search: e.target.value === "" ? undefined : e.target.value === "true",
+                    })
+                  }
+                >
+                  <option value="">Use default (eligible)</option>
+                  <option value="true">Eligible</option>
+                  <option value="false">Exclude from search</option>
+                </select>
+                <span>Excluding this offer also disables checkout.</span>
+              </label>
+              <label>
+                Offer ID
+                <input {...optional("offer_id")} maxLength={250} placeholder="Stable seller offer ID" />
+              </label>
+              <label>
+                Current sale price
+                <input {...optional("sale_price")} placeholder="75.00 USD" maxLength={32} />
+              </label>
+              <label>
+                Shipping charge
+                <input {...optional("shipping_price")} placeholder="5.00 USD" maxLength={32} />
+                <span>Use 0.00 USD only for confirmed free shipping.</span>
+              </label>
+              <label>
+                Accepts returns
+                <select
+                  value={String(row.accepts_returns ?? "")}
+                  onChange={(e) =>
+                    patch({
+                      accepts_returns: e.target.value === "" ? undefined : e.target.value === "true",
+                      ...(e.target.value === "true" ? {} : { return_deadline_in_days: undefined }),
+                    })
+                  }
+                >
+                  <option value="">Unspecified</option>
+                  <option value="true">Yes</option>
+                  <option value="false">No, final sale</option>
+                </select>
+              </label>
+              <label>
+                Return window in days
+                <input
+                  {...numberField("return_deadline_in_days")}
+                  disabled={row.accepts_returns !== true}
+                  placeholder="30"
+                />
+              </label>
+              <label>
+                Return policy URL
+                <input {...optional("return_policy")} type="url" maxLength={2500} />
+              </label>
+              <label>
+                Seller URL
+                <input {...optional("seller_url")} type="url" maxLength={2500} />
+              </label>
+            </div>
+          </details>
+          <details className="feed-options">
+            <summary>Product details and reviews</summary>
+            <div className="sl-grid2">
+              <label>
+                Condition
+                <select {...optional("condition")}>
+                  <option value="">Unspecified</option>
+                  <option value="new">New</option>
+                  <option value="refurbished">Refurbished</option>
+                  <option value="used">Used</option>
+                </select>
+              </label>
+              <label>
+                Product category
+                <input {...optional("product_category")} placeholder="Accessories > Bags" maxLength={1000} />
+              </label>
+              <label>
+                Color
+                <input {...optional("color")} maxLength={250} />
+              </label>
+              <label>
+                Size
+                <input {...optional("size")} maxLength={250} />
+              </label>
+              <label>
+                Material
+                <input {...optional("material")} maxLength={250} />
+              </label>
+              <label>
+                Product review count
+                <input {...numberField("review_count")} />
+              </label>
+              <label>
+                Product star rating
+                <input {...optional("star_rating")} inputMode="decimal" placeholder="4.50" />
+                <span>Use two decimals and the same set of product reviews.</span>
+              </label>
+            </div>
+          </details>
           <label className="sl-checkbox">
             <input
               type="checkbox"
@@ -294,8 +413,8 @@ export function Feed({
         )}
         <p className="sl-small">
           Field checks can’t confirm an assigned identifier, image accessibility, feed acceptance or
-          eligibility. Review any variants and the seller’s current price. Checkout, ads and marketplaces have
-          additional requirements.
+          eligibility. The file checker accepts additional fields for measurements, media and supported
+          integrations. Ads, checkout and marketplace data still require account setup.
         </p>
         <SourceLinks settings={settings} ids={["feed"]} />
       </form>

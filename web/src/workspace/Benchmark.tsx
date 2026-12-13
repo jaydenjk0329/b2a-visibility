@@ -56,6 +56,9 @@ function exportAnswers(report: Report) {
       "other_mentions",
       "cited_urls",
       "reported_queries",
+      "site_linked_sentences",
+      "site_word_share_pct",
+      "site_position_adjusted_share_pct",
       "answer",
     ],
   ];
@@ -81,6 +84,9 @@ function exportAnswers(report: Report) {
         .join(" | "),
       a.sources.map((s) => s.url).join(" | "),
       a.queries.join(" | "),
+      a.exposure?.positions.join(" | "),
+      a.exposure?.word_share,
+      a.exposure?.weighted_share,
       a.text,
     ]);
   }

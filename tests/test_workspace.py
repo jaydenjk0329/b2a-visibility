@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import threading
@@ -37,7 +38,8 @@ LIVE = b"""<!doctype html><html lang="en"><head>
 @pytest.fixture(scope="module")
 def browser():
     with sync_playwright() as pw:
-        b = pw.chromium.launch()
+        browser_name = os.environ.get("SHORTLIST_TEST_BROWSER", "chromium")
+        b = {"chromium": pw.chromium, "webkit": pw.webkit}[browser_name].launch()
         yield b
         b.close()
 
@@ -226,6 +228,8 @@ def test_page_answer_feed_and_exports(page):
     expect(pg.locator(".answer-card")).to_contain_text("Cypress mentioned")
     expect(pg.locator(".answer-card")).to_contain_text("Grove · Mentioned")
     expect(pg.locator(".answer-card a.inline-citation")).to_have_attribute("href", "https://shop.example/bag")
+    pg.locator(".answer-card").get_by_text("Your first inline citation appears").click()
+    expect(pg.locator(".answer-card")).to_contain_text("earlier sentences weighted more heavily")
     button(pg, "Review answer").click()
     dialog.get_by_label("How did the assistant treat Cypress?").select_option("considered")
     dialog.get_by_label("Notes").fill("Grove was also an option.")
@@ -262,7 +266,9 @@ def test_page_answer_feed_and_exports(page):
     pg.emulate_media(media="print")
     expect(pg.locator(".print-only")).to_be_visible()
     expect(pg.locator(".report-screen")).not_to_be_visible()
-    assert pg.pdf().startswith(b"%PDF")
+    # Print layout works in both engines. Playwright exposes PDF bytes in Chromium only.
+    if pg.context.browser.browser_type.name == "chromium":
+        assert pg.pdf().startswith(b"%PDF")
     pg.emulate_media(media="screen")
     link(pg, "Set up a test").click()
     expect(pg.get_by_label("Task for the AI shopping agents")).to_have_value(PROMPT)
@@ -601,6 +607,15 @@ def test_research_to_saved_questions_and_bulk_answers(page):
     no_overflow(pg)
     saved = pg.request.get(api).json()
     assert saved["summary"] == report["summary"] and saved["research"]["read"] == 3
+    second = {**entries[1], "engine": "Second model", "sources": ["https://shop.example/returns"]}
+    assert pg.request.post(api + "/answers", data=second).ok
+    pg.reload()
+    pg.get_by_text("Which sources do the models share?").click()
+    expect(pg.locator(".observations")).to_contain_text("Shared URLs 0/2")
+    expect(pg.locator(".observations")).to_contain_text("Shared domains 1/1")
+    button(pg, "Review Second model").click()
+    expect(pg.locator(".answer-card").first.locator(".answer-text")).to_be_visible()
+    no_overflow(pg)
     newer = pg.request.post(audits, data=body).json()
     pg.goto(f"{root}#audit={newer['id']}&tab=answers")
     button(pg, "Build question set").click()
@@ -774,3 +789,62 @@ def test_rules_file_upload_and_invalid_utf8(page):
     button(pg, "Test rules").click()
     expect(pg.locator(".robot-decision").filter(has_text="Googlebot")).to_contain_text("Line 3")
     expect(pg.locator(".robot-decision").filter(has_text="Googlebot")).to_contain_text("Allowed")
+
+
+def test_advanced_feed_explicit_false_csv_and_no_invalid_download(page):
+    pg = page
+    pg.get_by_label("Website URL").fill("shop.example/bag")
+    button(pg, "Run audit").click()
+    tab(pg, "Product feed")
+    pg.locator(".feed-options > summary").first.click()
+    pg.get_by_label("Search eligibility").select_option("false")
+    pg.get_by_label("Offer ID").fill("station-blue")
+    pg.get_by_label("Current sale price").fill("80.00 USD")
+    pg.get_by_label("Accepts returns").select_option("true")
+    pg.get_by_label("Return window in days").fill("30")
+    pg.get_by_label("Accepts returns").select_option("false")
+    expect(pg.get_by_label("Return window in days")).to_be_disabled()
+    button(pg, "Validate & save row").click()
+    expect(pg.get_by_role("alert")).to_contain_text("lower than")
+    expect(button(pg, "Download JSONL")).to_have_count(0)
+    pg.get_by_label("Current sale price").fill("75.00 USD")
+    pg.get_by_label("Shipping charge").fill("0 USD")
+    pg.locator(".feed-options > summary").last.click()
+    pg.get_by_label("Product review count").fill("37")
+    pg.get_by_label("Product star rating").fill("4.50")
+    button(pg, "Validate & save row").click()
+    expect(pg.locator(".feed-form")).to_contain_text("Search is explicitly disabled")
+    pg.set_viewport_size({"width": 340, "height": 800})
+    no_overflow(pg)
+    pg.reload()
+    with pg.expect_download() as download:
+        button(pg, "Download JSONL").click()
+    row = json.loads(download.value.path().read_text())
+    assert row["is_eligible_search"] is False and row["accepts_returns"] is False
+    assert "return_deadline_in_days" not in row
+    assert row["star_rating"] == "4.50" and row["review_count"] == 37 and row["shipping_price"] == "0.00 USD"
+    pg.locator(".catalog > summary").click()
+    upload = pg.locator(".catalog input[type=file]")
+    header = (
+        "item_id,title,description,url,image_url,price,brand,seller_name,availability,is_eligible_search\n"
+    )
+    values = "0009,Hat,Blue hat,https://shop.example/hat,https://shop.example/hat.png,9 USD,Maker,Shop,in_stock,false\n"
+    upload.set_input_files(
+        {"name": "offers.csv", "mimeType": "text/csv", "buffer": (header + values).encode()}
+    )
+    button(pg, "Check catalog").click()
+    expect(pg.locator(".catalog-result")).to_contain_text("CSV · 1 row")
+    expect(button(pg, "Add saved row")).to_have_count(0)
+    with pg.expect_download() as download:
+        button(pg, "Download checked file").click()
+    converted = json.loads(download.value.path().read_text())
+    assert (
+        converted["item_id"] == "0009"
+        and converted["is_eligible_search"] is False
+        and converted["price"] == "9.00 USD"
+    )
+    pg.get_by_label("Catalog rows").fill(header + values + "invalid\n")
+    button(pg, "Check catalog").click()
+    expect(button(pg, "Line 3")).to_be_visible()
+    expect(button(pg, "Download checked file")).to_have_count(0)
+    no_overflow(pg)

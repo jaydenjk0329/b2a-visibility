@@ -316,6 +316,31 @@ export function AnswerEvidence({ answer: a, demo }: { answer: Answer; demo: bool
           );
         })}
       </p>
+      {a.exposure && (
+        <details className="sl-small">
+          <summary>
+            Your first inline citation appears in sentence {a.exposure.positions[0]} of {a.exposure.sentences}
+          </summary>
+          <p>
+            Linked sentences · {a.exposure.positions.join(", ")}. Your site receives an estimated{" "}
+            {a.exposure.attributed_words} of {a.exposure.total_words} words ({a.exposure.word_share}%), or{" "}
+            {a.exposure.weighted_share}% with earlier sentences weighted more heavily.
+          </p>
+          <p>
+            Each sentence shares its words equally among distinct inline URLs. The position weight starts at
+            one and decays exponentially. A link may support only part of a sentence. Separate source lists
+            have no position.{" "}
+            <a
+              className="sl-link"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://arxiv.org/html/2311.09735v3#S2.SS2.SSS1"
+            >
+              GEO method
+            </a>
+          </p>
+        </details>
+      )}
       {!!a.sources.length && (
         <ol className="answer-sources">
           {a.sources.map((s, i) => (

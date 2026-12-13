@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from urllib.parse import urlsplit
+from decimal import Decimal
+from urllib.parse import parse_qsl, urlsplit
 
 from . import buyer, context
 from .extract import Content, google_directives
@@ -81,6 +82,17 @@ def access(url: str, robots: Page | None):
     )
 
 
+def _destination(url: str):
+    """Keep real subdomains and variant parameters while ignoring common tracking tags."""
+    address = urlsplit(url)
+    params = sorted(
+        (k, v)
+        for k, v in parse_qsl(address.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_") and k.lower() not in {"gclid", "fbclid", "msclkid"}
+    )
+    return address.scheme, address.netloc, address.path.rstrip("/"), params
+
+
 def indexing(page: Page, raw: Content, rendered: Content | None):
     instructions = list(
         dict.fromkeys(
@@ -107,11 +119,7 @@ def indexing(page: Page, raw: Content, rendered: Content | None):
         len(canonical) > 1
         or len(raw.canonical) > 1
         or (rendered and len(rendered.canonical) > 1)
-        or any(
-            domain(c) != domain(page.url)
-            or urlsplit(c).path.rstrip("/") != urlsplit(page.url).path.rstrip("/")
-            for c in canonical
-        )
+        or any(_destination(c) != _destination(page.url) for c in canonical)
     )
     details = [
         f"HTTP {page.status}",
@@ -120,6 +128,14 @@ def indexing(page: Page, raw: Content, rendered: Content | None):
     ]
     if raw.title:
         details.append(f"Title · {raw.title}")
+    if sections := max(raw.nosnippet_sections, rendered.nosnippet_sections if rendered else 0):
+        details.append(
+            f"data-nosnippet on {sections} section(s). Check which facts may be excluded from previews. This is not a whole-page block."
+        )
+    if any(re.search(r"\bnofollow\b", value, re.I) for value in instructions):
+        details.append(
+            "Page-level nofollow can limit link discovery. Check important destinations separately."
+        )
     if limits or page.status != 200:
         reason = f"HTTP {page.status} on this page" if page.status != 200 else ", ".join(limits)
         return check(
@@ -148,6 +164,39 @@ def indexing(page: Page, raw: Content, rendered: Content | None):
     )
 
 
+def _offer_changes(raw: Content, shown: Content) -> list[str]:
+    changes = []
+
+    def normalized(field, value):
+        if field == "price" and re.fullmatch(r"\d+(?:\.\d+)?", value):
+            return Decimal(value)
+        if field == "availability":
+            return re.sub(r"[-_ ]", "", value.lower())
+        return value.casefold() if field in {"seller_name", "brand", "currency"} else value
+
+    for key in (
+        "item_id",
+        "price",
+        "currency",
+        "availability",
+        "brand",
+        "seller_name",
+        "gtin",
+        "mpn",
+    ):
+        before, after = raw.data.get(key, ""), shown.data.get(key, "")
+        if before and normalized(key, before) != normalized(key, after):
+            changes.append(f"{key.replace('_', ' ')} · {before[:95]} → {after[:95] or 'removed'}")
+    original, now = buyer.visible_prices(raw.text), buyer.visible_prices(shown.text)
+    if len(original) == len(now) == 1 and original.keys() != now.keys():
+        changes.append(f"visible price · {next(iter(original.values()))} → {next(iter(now.values()))}")
+    left, _ = buyer.stock_state(raw.text, {})
+    right, _ = buyer.stock_state(shown.text, {})
+    if left != right and "missing" not in (left, right):
+        changes.append(f"visible stock · {left} → {right}")
+    return changes
+
+
 def rendering(raw: Content, shown: Content | None, render: Render):
     if not shown:
         return check(
@@ -173,7 +222,27 @@ def rendering(raw: Content, shown: Content | None, render: Render):
     new_links = browser_links - initial_links
     if new_links and (not initial_links or len(new_links) > len(browser_links) / 2):
         missing.append("navigation links")
+    changes = _offer_changes(raw, shown)
+    issues = list(render.restrictions)
+    if render.shadow_links:
+        issues.append(
+            f"Found {len(render.shadow_links)} link(s) inside open shadow DOM. Confirm they appear to the crawler."
+        )
+    if raw.scripted_links or shown.scripted_links:
+        issues.append("Some navigation depends on a click without a normal href destination.")
+    if (raw.nofollow_links and raw.nofollow_links == len(raw.links)) or (
+        shown.nofollow_links and shown.nofollow_links == len(shown.links)
+    ):
+        issues.append("Every observed destination has rel=nofollow. Check alternate discovery paths.")
+    if raw.title != shown.title:
+        issues.append(
+            f"Document title changed · {raw.title[:90] or 'absent'} → {shown.title[:90] or 'absent'}"
+        )
+    if raw.description != shown.description:
+        issues.append("The meta description changes during rendering.")
     details = [
+        *("Offer changed · " + change for change in changes),
+        *issues,
         f"Text in HTML · {len(raw.text):,} characters",
         f"Browser text · {len(shown.text):,} characters",
         f"Distinct links · {len(initial_links)} in HTML, {len(browser_links)} in the browser",
@@ -184,14 +253,24 @@ def rendering(raw: Content, shown: Content | None, render: Render):
     ]
     if not after:
         return check("render", "unknown", "No readable body in the browser snapshot.", details)
-    if missing or (len(after) > 12 and len(before & after) < len(after) / 2) or raw.fragment_links:
+    if (
+        changes
+        or issues
+        or missing
+        or (len(after) > 12 and len(before & after) < len(after) / 2)
+        or raw.fragment_links
+    ):
         return check(
             "render",
             "gap" if not before else "partial",
-            "Important content or links depend on JavaScript.",
+            "Offer details change between HTML and the browser."
+            if changes
+            else "Review resource permissions or link and metadata differences."
+            if issues
+            else "Important content or links depend on JavaScript.",
             details,
-            "Serve key facts in the initial HTML",
-            "Render the name, price, availability and primary links on the server. Use normal href links for distinct pages. Verify the result with Search Console’s rendered page test.",
+            "Reconcile initial and rendered facts" if changes else "Review page rendering and link access",
+            "Confirm the selected option has a consistent ID, price, currency and stock status before and after JavaScript. Check that critical resources are accessible. Use normal href links for distinct pages. Verify the rendered page in Search Console.",
         )
     return check("render", "pass", "The main text is present before rendering.", details)
 
@@ -271,7 +350,7 @@ def proof(text: str, marker: str, supporting_links: list[str]):
     return check(
         "proof",
         "pass" if strong else "partial" if marker or supporting_links else "gap",
-        "Found a measurement in the same sentence as a test. Verify the method and result."
+        "Found a test, a quantity and a possible result. Check the method and outcome."
         if strong
         else "Some sourcing cues appear, but the supporting detail is unclear."
         if marker or supporting_links
@@ -349,6 +428,9 @@ def identity(kind: str, page: Content, draft: bool):
         alerts.append(f"{page.bad_schema} unreadable JSON-LD blocks.")
     if discrepancy := buyer.price_discrepancy(page.text, data):
         alerts.append(discrepancy)
+    stock, explanation = buyer.stock_state(page.text, data)
+    if stock == "review":
+        alerts.append(f"Confirm stock for this option · {explanation}")
     if data.get("price") and (
         not re.fullmatch(r"\d+(\.\d+)?", data["price"])
         or not re.search(r"[1-9]", data["price"])

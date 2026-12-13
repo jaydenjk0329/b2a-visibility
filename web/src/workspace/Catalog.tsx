@@ -4,6 +4,7 @@ import { api, auditPath, download, message, type FeedRow, type Report } from "./
 import { Notice, StatusPill } from "./UI";
 
 interface Validation {
+  format: "CSV" | "TSV" | "JSONL";
   checked: number;
   matched: number;
   groups: number;
@@ -51,9 +52,9 @@ export default function Catalog({ report }: { report: Report }) {
     if (file.size > 2_000_000) return setError("Use a file of 2 MB or less.");
     setBusy(true);
     try {
-      edit(await file.text());
+      edit(new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()));
     } catch {
-      setError("Couldn’t read this file. Check the format or paste the rows below.");
+      setError("Couldn’t read this file. Use UTF-8 or paste the rows below.");
     } finally {
       setBusy(false);
     }
@@ -81,7 +82,7 @@ export default function Catalog({ report }: { report: Report }) {
     const rows = content.split("\n");
     const start = rows.slice(0, n - 1).reduce((v, line) => v + line.length + 1, 0);
     input.focus();
-    input.setSelectionRange(start, start + rows[n - 1].length);
+    input.setSelectionRange(start, start + (rows[n - 1]?.length ?? 0));
     input.scrollTop = (n - 1) * (parseFloat(getComputedStyle(input).lineHeight) || 20);
   }
   const combined = checked?.rows.map((row) => JSON.stringify(row)).join("\n");
@@ -90,15 +91,36 @@ export default function Catalog({ report }: { report: Report }) {
       <summary>Check a multi-item file</summary>
       <form className="sl-stack" onSubmit={submit}>
         <p className="sl-small">
-          Check up to 500 rows of US direct-seller JSONL, including shared variant groups. The preview stays
-          in this tab and won’t overwrite the saved item. Download your result before leaving this audit.
+          Check up to 500 US product rows. Use one JSON object per line or a CSV or TSV header row with field
+          names. This preview won’t overwrite your saved item. The download uses JSONL.
         </p>
+        <details>
+          <summary>Which fields and formats work?</summary>
+          <p className="sl-small">
+            Use UTF-8, string identifiers and USD amounts. In CSV and TSV, use lowercase true or false. Enter
+            option maps, dimensions and lists as JSON inside quoted cells. Use a separate row for each variant
+            with a unique item ID and option combination. US market fields default to US.
+          </p>
+          <p className="sl-small">
+            The checker recognizes all 53 named fields in the{" "}
+            <a
+              className="sl-link"
+              href="https://developers.openai.com/commerce/specs/file-upload/products"
+              target="_blank"
+              rel="noreferrer"
+            >
+              product reference
+            </a>
+            . Shipping, marketplace, store, ads and checkout features can require additional setup. This check
+            can’t confirm account permissions or whether a listing will appear.
+          </p>
+        </details>
         <fieldset className="sl-stack" disabled={busy}>
           <label>
-            Choose a JSONL file <small>up to 2 MB</small>
+            Choose a JSONL, CSV or TSV file <small>up to 2 MB</small>
             <input
               type="file"
-              accept=".jsonl,.ndjson,.txt"
+              accept=".jsonl,.ndjson,.txt,.csv,.tsv"
               onChange={(e) => {
                 void read(e.target.files?.[0]);
                 e.target.value = "";
@@ -109,7 +131,7 @@ export default function Catalog({ report }: { report: Report }) {
             <div className="sl-between">
               <label htmlFor="catalog-preview">Catalog rows</label>
               <div className="sl-actions">
-                {report.feed && (
+                {report.feed && (!content.trim() || content.trimStart().startsWith("{")) && (
                   <button
                     type="button"
                     className="sl-link"
@@ -139,7 +161,7 @@ export default function Catalog({ report }: { report: Report }) {
               maxLength={2000000}
               value={content}
               onChange={(e) => edit(e.target.value)}
-              placeholder="Paste one JSON object per line"
+              placeholder="Paste JSONL rows or a delimited file with headers"
             />
           </div>
           <div className="sl-between">
@@ -154,8 +176,8 @@ export default function Catalog({ report }: { report: Report }) {
           <div className="sl-stack catalog-result" role="status">
             <div className="sl-between">
               <strong>
-                {checked.checked} {checked.checked === 1 ? "row" : "rows"} · {checked.groups} variant{" "}
-                {checked.groups === 1 ? "group" : "groups"}
+                {checked.format} · {checked.checked} {checked.checked === 1 ? "row" : "rows"} ·{" "}
+                {checked.groups} variant {checked.groups === 1 ? "group" : "groups"}
               </strong>
               <StatusPill
                 status={checked.errors ? "gap" : checked.warnings ? "partial" : "pass"}

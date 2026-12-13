@@ -1,18 +1,18 @@
-"""Check the supported direct-merchant discovery fields across multiple variants.
+"""Check product rows and cross-item constraints before a merchant exports a file.
 
 A catalog preview is transient. It never replaces a saved row or writes to a merchant.
 """
 
 from __future__ import annotations
 
-import json
 import re
 from decimal import Decimal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from .feed import FeedRow
+from .feed import SETUP_FIELDS, FeedRow
+from .feed_files import conversion_notes, file_format, records
 
 LIMIT = 2_000_000
 MAX_ITEMS = 500
@@ -26,7 +26,7 @@ class CatalogInput(BaseModel):
     @classmethod
     def bounded(cls, value):
         if len(value.encode()) > LIMIT:
-            raise ValueError("Use a JSONL file up to 2 MB.")
+            raise ValueError("Use a JSONL, CSV or TSV file up to 2 MB.")
         if not value.strip():
             raise ValueError("Add at least one row.")
         return value
@@ -66,6 +66,7 @@ def discrepancies(report: dict, row: dict) -> list[dict]:
                     field,
                     f"{label} differs from the page value “{value[:200]}”. Check the selected seller and variant.",
                 )
+    current = row.get("sale_price") or row["price"]
     price = data.get("price", "")
     currency = data.get("currency", "").upper()
     if currency and currency != "USD":
@@ -73,7 +74,7 @@ def discrepancies(report: dict, row: dict) -> list[dict]:
     elif (
         currency == "USD"
         and re.fullmatch(r"\d{1,40}(?:\.\d{1,15})?", price)
-        and Decimal(price) != Decimal(row["price"].split()[0])
+        and Decimal(price) != Decimal(current.split()[0])
     ):
         warn("price", f"The audit found {price} USD. Confirm any changes, discounts and variant pricing.")
 
@@ -86,16 +87,28 @@ def discrepancies(report: dict, row: dict) -> list[dict]:
             "availability",
             f"Availability differs from the page value “{data['availability'][:140]}”. Confirm stock.",
         )
+    if row.get("is_eligible_search") is False:
+        warn(
+            "is_eligible_search",
+            "Search is explicitly disabled on this item. It is also ineligible for checkout.",
+        )
+    if len(row.get("title", "")) > 150:
+        warn("title", "The title exceeds the suggested 150 characters. Keep the selected variant clear.")
+    if configured := sorted(SETUP_FIELDS.intersection(row)):
+        warn(
+            "setup",
+            "Confirm account support before using these fields. "
+            + ", ".join(configured)
+            + ". Validation does not activate any integration.",
+        )
+    if row.get("shipping_price") is not None:
+        warn(
+            "shipping_price",
+            "Confirm that your feed is configured to display this charge. A charge alone cannot establish delivery time or checkout total.",
+        )
+    if row.get("availability") == "unknown":
+        warn("availability", "Check inventory before distributing this listing.")
     return issues
-
-
-def _distinct(pairs):
-    result = {}
-    for k, v in pairs:
-        if k in result:
-            raise ValueError("Repeated JSON key. Keep a single value for each field.")
-        result[k] = v
-    return result
 
 
 def check(report: dict, body: CatalogInput) -> dict:
@@ -106,42 +119,42 @@ def check(report: dict, body: CatalogInput) -> dict:
 
     rows = []
     items = {}
+    offers = {}
     identifiers = {}
     groups = {}
     choices = {}
     sellers = set()
     checked = matched = 0
-    for n, line in enumerate(body.content.lstrip("\ufeff").split("\n"), 1):
-        if not line.strip():
-            continue
+    kind = file_format(body.content)
+    for n, raw, parse_error in records(body.content, kind):
         checked += 1
         if checked > MAX_ITEMS:
             raise ValueError("Check up to 500 items per file.")
-        if len(line) > 60_000:
-            issue(n, "row", "This line is too long. Use one item per line.")
+        if parse_error:
+            issue(n, "row", parse_error)
             continue
         try:
-            raw = json.loads(line, object_pairs_hook=_distinct)
             item = FeedRow.model_validate(raw)
         except ValidationError as e:
             for error in e.errors(include_input=False)[:6]:
                 field = ".".join(map(str, error["loc"]))[:100] or "row"
                 message = error["msg"].removeprefix("Value error, ")
                 if error["type"] == "extra_forbidden":
-                    message = (
-                        "This field falls outside the supported direct-seller format. Check before exporting."
-                    )
+                    message = "This field isn’t recognized in the supported product schema. Check its spelling and format."
                 issue(n, field, message[:350])
             continue
-        except (ValueError, TypeError, RecursionError) as e:
-            text = (
-                "Repeated JSON key. Keep a single value for each field."
-                if str(e).startswith("Repeated JSON")
-                else "Use one complete JSON object per line."
-            )
-            issue(n, "row", text)
-            continue
         row = item.row()
+        for name, message in conversion_notes(raw):
+            issue(n, name, message, "warning")
+        if item.offer_id:
+            if item.offer_id in offers:
+                issue(
+                    n,
+                    "offer_id",
+                    f"Offer ID was used on line {offers[item.offer_id]}. Use a stable unique ID.",
+                )
+            else:
+                offers[item.offer_id] = n
         rows.append(row)
         if item.item_id in items:
             issue(
@@ -168,8 +181,6 @@ def check(report: dict, body: CatalogInput) -> dict:
                 )
             else:
                 identifiers[key] = n
-        if item.availability == "unknown":
-            issue(n, "availability", "Check inventory before distributing this listing.", "warning")
         if group := item.group_id:
             keys = tuple(sorted(item.variant_dict))
             if group not in groups:
@@ -192,8 +203,13 @@ def check(report: dict, body: CatalogInput) -> dict:
             report["data"].get("item_id") and report["data"]["item_id"] == item.item_id
         ):
             matched += 1
-            for note in discrepancies(report, row):
-                issue(n, note["field"], note["message"], "warning")
+            snapshot = report
+        else:
+            snapshot = {"url": "", "data": {}}
+        for note in discrepancies(snapshot, row):
+            issue(n, note["field"], note["message"], "warning")
+    if not checked:
+        raise ValueError("Include at least one item after the header.")
     for group, (n, _, _) in groups.items():
         if group in items:
             issue(n, "group_id", f"Parent ID is also an item ID on line {items[group]}. Keep them distinct.")
@@ -201,12 +217,13 @@ def check(report: dict, body: CatalogInput) -> dict:
         issue(
             None,
             "seller_name",
-            "Multiple sellers detected. Verify this is a single direct-merchant feed.",
+            "Multiple sellers detected. Verify marketplace details and the seller attached to each offer.",
             "warning",
         )
     errors = sum(i["level"] == "error" for i in issues)
     ordered = sorted(issues, key=lambda i: (i["level"] != "error", i["row"] or 0))
     return {
+        "format": kind,
         "checked": checked,
         "matched": matched,
         "groups": len(groups),

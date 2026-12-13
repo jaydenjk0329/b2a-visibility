@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urljoin, urlsplit
@@ -12,8 +13,9 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import buyer, checks, context, network, research
-from .extract import Content, clean, extract
+from .extract import Content, clean, extract, link
 from .network import Page, ReadError, Render, domain, normalize_url
+from .robots import SCORED, Policy, policy
 
 WALL = re.compile(
     r"verify (?:that )?you(?: are|'re) (?:a )?human|checking your browser|are you a robot|attention required! \| cloudflare|^just a moment\W|performing security verification|enable javascript and cookies to continue",
@@ -68,12 +70,69 @@ class Brief(BaseModel):
         return self
 
 
-def _optional(url: str, limit: int):
-    if url:
-        try:
-            return network.fetch(url, timeout=5, limit=limit)
-        except (ReadError, ValueError):
-            return None
+class _Blocked(ReadError):
+    def __init__(self, url: str, message: str):
+        super().__init__(message)
+        self.url = url
+
+
+class _Permissions:
+    """One audit, with fresh permission checks before page, redirect and asset requests."""
+
+    def __init__(self):
+        self.files: dict[str, Page | None] = {}
+        self.policies: dict[str, Policy | None] = {}
+        self.restrictions: list[str] = []
+
+    def rules(self, url: str):
+        location = urljoin(url, "/robots.txt")
+        if location not in self.files:
+            try:
+                self.files[location] = network.fetch(location, timeout=4, limit=550_000)
+            except (ReadError, ValueError):
+                self.files[location] = None
+            try:
+                self.policies[location] = policy(self.files[location])
+            except ReadError:
+                self.policies[location] = None
+        return self.policies[location]
+
+    def page(self, url: str) -> bool:
+        rules = self.rules(url)
+        if rules is None:
+            raise _Blocked(
+                url,
+                "Shortlist couldn’t confirm the site’s robots.txt rules. No page was requested at this address. Check the file or paste your copy.",
+            )
+        if not rules.can_fetch(url, "ShortlistAudit"):
+            raise _Blocked(
+                url,
+                "The site’s robots.txt excludes ShortlistAudit here. The reader skipped this address. You can still check pasted copy.",
+            )
+        return True
+
+    def resource(self, url: str) -> bool:
+        rules = self.rules(url)
+        if rules is None:
+            return False
+        blocked = [name for name in (*SCORED, "ShortlistAudit") if not rules.can_fetch(url, name)]
+        if blocked and len(self.restrictions) < 4:
+            # Asset queries can carry transient identifiers.
+            reason = f"Resource blocked for {', '.join(blocked)} · {urlsplit(url).path[:160]}"
+            if reason not in self.restrictions:
+                self.restrictions.append(reason)
+        return "ShortlistAudit" not in blocked
+
+
+def _read_source(url: str):
+    if not url:
+        return None, ""
+    try:
+        return network.fetch(url, timeout=9, limit=1_500_000, allowed=_Permissions().page), ""
+    except _Blocked as exc:
+        return None, "Outside review skipped. " + str(exc)
+    except (ReadError, ValueError):
+        return None, "We couldn’t read the outside source. Check it manually."
 
 
 def _html(page: Page) -> bool:
@@ -94,14 +153,28 @@ def _interruption(page: Content) -> str:
 def audit(brief: Brief) -> dict:
     if not brief.url:
         return analyze(brief)
-    page = network.fetch(brief.url)
+    access = _Permissions()
+    try:
+        page = network.fetch(brief.url, timeout=14, allowed=access.page)
+    except _Blocked as exc:
+        return analyze(brief, robots=access.files.get(urljoin(exc.url, "/robots.txt")), skipped=exc)
     if page.status == 200 and not _html(page):
         raise ReadError("This address didn’t return a web page. Use the product page or paste its copy.")
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        robots = pool.submit(_optional, urljoin(page.url, "/robots.txt"), 550_000)
-        source = pool.submit(_optional, brief.source_url, 1_500_000)
-        rendered = network.render(page) if page.status == 200 and page.body else Render()
-    return analyze(brief, page, robots.result(), rendered, source.result())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        source = pool.submit(_read_source, brief.source_url)
+        rendered = (
+            network.render(page, allowed=access.resource) if page.status == 200 and page.body else Render()
+        )
+        rendered.restrictions = tuple(access.restrictions)
+        article, reason = source.result()
+    return analyze(
+        brief,
+        page,
+        access.files.get(urljoin(page.url, "/robots.txt")),
+        rendered,
+        article,
+        source_note=reason,
+    )
 
 
 def _outside(brief: Brief, page_url: str, brand: str, source: Page | None):
@@ -134,16 +207,23 @@ def analyze(
     robots: Page | None = None,
     rendered: Render | None = None,
     source: Page | None = None,
+    *,
+    skipped: _Blocked | None = None,
+    source_note: str = "",
 ) -> dict:
-    url = page.url if page else ""
-    raw = extract(page.text, url) if page and page.status == 200 else Content() if page else _draft(brief)
+    url = page.url if page else skipped.url if skipped else ""
+    raw = extract(page.text, url) if page and page.status == 200 else Content() if url else _draft(brief)
     shown = extract(rendered.html, url) if rendered and rendered.html else None
     if shown:
         shown.text = clean(rendered.text)
+        for label, href in rendered.shadow_links:
+            if target := link(url, href):
+                shown.links.append((clean(label), target))
     snapshot = shown if shown and shown.text else raw
     data = {**raw.data, **snapshot.data}
     if snapshot is not raw:
-        snapshot.data = data
+        # Keep both original observations intact for the rendering comparison.
+        snapshot = replace(snapshot, data=data)
     text = snapshot.text
     title = brief.name or data.get("title") or urlsplit(url).hostname or "Untitled"
     brand = brief.brand or data.get("brand") or data.get("organization", "")
@@ -154,7 +234,7 @@ def analyze(
         else brief.kind
     )
     results = [checks.access(url, robots)]
-    warning = ""
+    warning = str(skipped) if skipped else ""
     if page:
         if page.status != 200:
             warning = f"Our reader received HTTP {page.status}. Check the URL or audit the copy separately."
@@ -180,7 +260,7 @@ def analyze(
         )
     else:
         results += [
-            checks.check(key, "unknown", "Publish this draft to check the live page.")
+            checks.check(key, "unknown", warning or "Publish this draft to check the live page.")
             for key in ("index", "render")
         ]
 
@@ -220,7 +300,11 @@ def analyze(
             )
         )
         results.append(checks.proof(text, evidence, links))
-    results.append(_outside(brief, url, brand, source))
+    results.append(
+        checks.external(url, brand, None, "", source_note or warning)
+        if source_note or skipped
+        else _outside(brief, url, brand, source)
+    )
     results.append(
         checks.check("identity", "unknown", warning) if warning else checks.identity(kind, snapshot, not page)
     )
@@ -228,6 +312,22 @@ def analyze(
     for result in results:
         if result["id"] in {"crawl", "index"} and result["status"] == "gap":
             result["hold"] = result["summary"]
+        elif result["id"] == "crawl" and url and result["status"] == "unknown":
+            result["hold"] = "Check robots.txt before relying on a public-page score."
+        elif result["id"] == "identity" and kind == "product" and not warning and not language_warning:
+            stock, detail = buyer.stock_state(text, data)
+            if stock == "review":
+                result["hold"] = (
+                    "Stock information is conditional or inconsistent. Verify the selected offer."
+                )
+            elif (
+                stock == "unavailable"
+                and brief.prompt
+                and not re.search(r"\b(?:sold[- ]out|out of stock|discontinued)\b", brief.prompt, re.I)
+                and not any(n["state"] == "conflict" for n in needs)
+            ):
+                result["hold"] = "This offer appears unavailable. Verify current stock for this buyer."
+                result["evidence"].insert(0, detail)
         elif result["id"] == "needs" and any(n["state"] == "conflict" for n in needs):
             result["hold"] = result["summary"]
         elif result.get("coverage") == "adverse":
@@ -239,7 +339,7 @@ def analyze(
         data["excerpt"] = text[:1800]
     return {
         "id": uuid4().hex,
-        "method": 2,
+        "method": 3,
         "claims": claims,
         "suggestions": research.suggestions(url, raw.links + (shown.links if shown else []))
         if not warning

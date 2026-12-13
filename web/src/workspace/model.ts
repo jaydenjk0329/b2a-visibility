@@ -74,6 +74,14 @@ export interface Answer {
   competitors: Record<string, boolean>;
   text: string;
   parts: { text: string; ref: number | null }[];
+  exposure?: {
+    positions: number[];
+    sentences: number;
+    total_words: number;
+    attributed_words: number;
+    word_share: number;
+    weighted_share: number;
+  } | null;
   sources: { url: string; domain: string; title: string; group: "site" | "community" | "other" }[];
   queries: string[];
   review?: { verdict: Verdict; note: string };
@@ -286,4 +294,19 @@ export interface FeedRow {
   listing_has_variations: boolean;
   group_id?: string;
   variant_dict?: Record<string, string>;
+  offer_id?: string;
+  is_eligible_search?: boolean;
+  sale_price?: string;
+  shipping_price?: string;
+  accepts_returns?: boolean;
+  return_deadline_in_days?: number;
+  return_policy?: string;
+  condition?: "new" | "used" | "refurbished";
+  material?: string;
+  size?: string;
+  color?: string;
+  seller_url?: string;
+  review_count?: number;
+  star_rating?: string;
+  product_category?: string;
 }

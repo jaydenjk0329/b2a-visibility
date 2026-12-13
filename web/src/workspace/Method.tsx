@@ -45,8 +45,8 @@ export function Method({ settings }: { settings: Settings }) {
           The score summarizes on-page observations and the outside source you provide. Every assessed check
           has equal weight. We divide the points earned by the number assessed and express the result as a
           percentage, rounded to the nearest whole number. Fewer than four observations leave the page
-          unscored. A crawler or indexing restriction, a direct buyer conflict or potential criticism in a
-          supplied source also pauses the score. Inspect the evidence before acting on a flag.
+          unscored. Restrictions, unreadable crawl rules, stock concerns, buyer conflicts and potential
+          criticism in a supplied source can also pause a score. Check the evidence behind each flag.
         </p>
         <div className="scoring-pills">
           {(["pass", "partial", "gap", "unknown"] as const).map((status, i) => (
@@ -68,10 +68,11 @@ export function Method({ settings }: { settings: Settings }) {
         <details>
           <summary>What can the reader miss?</summary>
           <p>
-            The primary audit reads one public page, robots.txt and an optional outside article. A short
-            browser pass allows limited same-origin resources. Consent prompts, personalization, location,
-            delayed JavaScript and third-party scripts can change what visitors see. A browser snapshot cannot
-            confirm indexing or simulate a provider’s entire crawl.
+            Shortlist checks robots.txt before reading a page, outside article or redirected destination. A
+            short browser pass allows a limited set of same-origin resources and reports restrictions on
+            observed requests. Consent prompts, personalization, location, delayed JavaScript and third-party
+            scripts can change what visitors see. A browser snapshot cannot confirm indexing or simulate a
+            provider’s entire crawl.
           </p>
           <p>
             Copy checks use English phrases, numbers, links and selected metadata. They can miss synonyms,
@@ -97,7 +98,10 @@ export function Method({ settings }: { settings: Settings }) {
           <p>
             Share divides that brand’s count by all tracked brand mentions in the group. Site links exclude
             unknowns. Recommendations use your own reviews. An unreviewed mention could be negative. Check the
-            exact answer and cited passage.
+            exact answer and cited passage. An inline site link can also show how much text appears in the
+            linked sentences. Sentence detection is approximate. Unanchored reference lists can’t establish a
+            position. Matched model replies can show shared URLs and domains. Neither calculation changes page
+            readiness.
           </p>
         </details>
         <details>

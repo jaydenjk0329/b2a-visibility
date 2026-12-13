@@ -437,6 +437,21 @@ export default function Robots({ initialURL = "" }: { initialURL?: string }) {
             A robots.txt decision covers the path on this host and protocol. It can’t confirm a real visit,
             firewall access, indexing or a recommendation. Crawlers may cache rules.
           </p>
+          <details className="sl-small">
+            <summary>What can I confirm after a rule change?</summary>
+            <p>
+              OpenAI says search rule changes can take about 24 hours. A navigational link can still appear
+              after a search opt-out. ChatGPT-User represents a user request and OAI-AdsBot checks submitted
+              ads. Neither determines organic search permissions.
+            </p>
+            <p>
+              Compare the time, path and response in your server or CDN logs with OpenAI’s published{" "}
+              <a href="https://openai.com/searchbot.json" target="_blank" rel="noopener noreferrer">
+                search crawler addresses
+              </a>
+              . A request for the rules file alone doesn’t show that the page was fetched.
+            </p>
+          </details>
           <div className="sl-source-links">
             {docs.map(([name, href]) => (
               <a key={name} href={href} target="_blank" rel="noopener noreferrer">

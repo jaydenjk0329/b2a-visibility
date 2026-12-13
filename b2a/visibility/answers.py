@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
+from bisect import bisect_right
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -83,6 +85,65 @@ def in_prompt(name: str, text: str) -> bool:
     return bool(name and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I))
 
 
+_BIBLIOGRAPHY = re.compile(
+    r"^[ \t]*(?:#{1,6}[ \t]*)?[*_]{0,2}(?:sources(?: cited)?|references|bibliography|works cited)"
+    r"[*_]{0,2}[:：]?[*_]{0,2}[ \t]*\r?$",
+    re.I | re.M,
+)
+_WORD = re.compile(r"\w+(?:[’'’-]\w+)*")
+
+
+def _prose_and_exposure(pieces: list, refs: list) -> tuple[str, dict | None]:
+    """Estimate official-site coverage from inline anchors, backed by inspectable sentences.
+
+    Adapted from the word and position measures in GEO `2.2.1. A separately
+    pasted URL list says nothing about which sentence a source supports.
+    """
+    text = "".join(p["text"] for p in pieces)
+    if refs and (heading := _BIBLIOGRAPHY.search(text)):
+        text = text[: heading.start()]
+    starts, counts = [], []
+    offset = 0
+    # Keep offsets in the original prose, including Markdown labels. Decimal
+    # points within a price and dots inside a domain do not end a sentence.
+    for segment in re.split(r"((?<=[.!?])\s+|[\r\n]+)", text):
+        if match := _WORD.search(segment):
+            starts.append(offset + match.start())
+            counts.append(len(_WORD.findall(segment)))
+        offset += len(segment)
+    citations: dict[int, set[int]] = {}
+    offset = 0
+    for piece in pieces:
+        offset += len(piece["text"])
+        ref = piece["ref"]
+        if not ref or offset > len(text):
+            continue
+        index = bisect_right(starts, offset - 1) - 1
+        if index >= 0 and not re.search(r"[\r\n][ \t]*$", text[max(0, offset - 60) : offset]):
+            citations.setdefault(index, set()).add(ref)
+    attributed = 0.0
+    weighted = 0.0
+    positions = []
+    for i, ids in citations.items():
+        owned = sum(refs[n - 1]["group"] == "site" for n in ids)
+        if owned:
+            positions.append(i + 1)
+            share = counts[i] * owned / len(ids)
+            attributed += share
+            weighted += share * math.exp(-i / len(counts))
+    if not positions:
+        return text, None
+    total = sum(counts)
+    return text, dict(
+        sentences=len(counts),
+        total_words=total,
+        positions=positions,
+        attributed_words=round(attributed, 2),
+        word_share=round(100 * attributed / total, 1),
+        weighted_share=round(100 * weighted / total, 1),
+    )
+
+
 def observe(
     question: Question,
     site: str,
@@ -138,12 +199,20 @@ def observe(
             # Multiple references can be anchored to the same span.
             pieces.append({"text": "", "ref": ref})
             continue
-        pieces.append({"text": text[offset:start], "ref": ref})
+        # An annotated span can be ordinary linked prose. Only replace a
+        # reference marker or URL. Keep names and claims inside other spans.
+        span = text[start:end]
+        marker = re.fullmatch(
+            r"\s*(?:\[[^\n\]]*\]|【[^\n】]*】|\(?https?://\S+\)?|\(\s*\[[^\]]+\]\(https?://\S+\)\s*\))\s*",
+            span,
+            re.I,
+        )
+        pieces.append({"text": text[offset : start if marker else end], "ref": ref})
         offset = end
     pieces.append({"text": text[offset:], "ref": None})
     for url in sources:
         citation(url)
-    prose = " ".join(p["text"] for p in pieces)
+    prose, exposure = _prose_and_exposure(pieces, refs)
     # A linked domain in a bibliography should not count as a brand mention.
     prose = re.sub(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", " ", prose, flags=re.I)
     cited = any(r["group"] == "site" for r in refs)
@@ -167,6 +236,7 @@ def observe(
         ),
         "mentioned": mentioned(question.brand, prose),
         "cited": cited,
+        "exposure": exposure if not uncertain and cited else None,
         "competitors": {name: mentioned(name, prose) for name in question.competitors},
         "text": text,
         "parts": pieces,

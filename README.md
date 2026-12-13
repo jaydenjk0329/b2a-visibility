@@ -21,9 +21,9 @@ Open [Shortlist](http://127.0.0.1:4620/), the [example report](http://127.0.0.1:
 1. **Try a buyer’s question.** Enter a product page, then expand Buyer context. Try a request like “Find a commuter backpack under $120 that fits a 16-inch laptop and has free returns.” Use the exact brand and a general category. Add an independent review URL if you have one.
 2. **Inspect the report.** Expand a check to see what the reader found, where the rule came from and what to verify. Start with access restrictions. Buyer fit shows the actual supporting words, conflicts and missing details.
 3. **Check the surrounding evidence.** In Research, select up to 12 linked pages, three competing offers and five review articles. Compare the same buyer requirements across pages. Inspect the quoted evidence and eligibility conditions. A new scan replaces the previous scan and its AI review on that audit.
-4. **Measure actual replies.** In Answers, build a set of buyer questions and choose the names to track. Paste one answer, import JSONL, or explicitly run paid searches. Record whether the assistant recommended the product. Compare unprompted mentions, site links and reviewed recommendations by model and buyer segment. Test a branded question in Research to find possible reviews.
+4. **Measure actual replies.** In Answers, build a set of buyer questions and choose the names to track. Paste one answer, import JSONL, or explicitly run paid searches. Record whether the assistant recommended the product. Compare unprompted mentions, site links and reviewed recommendations by model and buyer segment. Inspect inline citation placement and the overlap of sources cited in matched replies. Test a branded question in Research to find possible reviews.
 5. **Prepare a revision.** Download a brief from the action plan. Test new copy with the evidence open, then choose **Compare live page** after publishing. Reuse the earlier question set with the same models and capture fresh results. Export the report as PDF or JSON and the replies as CSV.
-6. **Review the offer.** For a US direct seller, save one product row or check a JSONL file with up to 500 items. Check variant identifiers, price and stock against your current listing. Nothing is submitted. With provider keys, you can also run a separate simulated shopper test against the page or a local mock store.
+6. **Review the offer.** Save a US product row or check a UTF-8 JSONL, CSV or TSV file of up to 500 items and 2 MB. Check variant identifiers, effective sale price, shipping, stock and return terms. Download validated JSONL. The [field guide](docs/merchant-data.md) lists supported formats and setup requirements. Nothing is submitted. With provider keys, you can also run a separate simulated shopper test against the page or a local mock store.
 
 The [example and revised report](http://127.0.0.1:4620/#audit=example-revised) use fictional products, sources and answers. The [research guide](docs/research.md) connects all nine references to the implementation, including what each study can and cannot tell you.
 
@@ -33,6 +33,8 @@ Open [robots.txt](http://127.0.0.1:4620/#robots). Supply a page URL to test its 
 
 Choose **Try edits** to compare proposed rules with the live decisions for that path, or **Paste rules** to paste text or load a local UTF-8 file without a domain. The checker shows the matching group, line and rule when available. It reports OAI-SearchBot and Googlebot for scoring, plus PerplexityBot and GPTBot for context. Training permissions are independent. A missing file (404 or 410) applies no restrictions in this check. Other unsuccessful responses, unreadable content and files over 500 KiB leave access unknown. Check actual visits, caching and access controls separately.
 
+The full audit checks the reader’s own `ShortlistAudit` permissions before contacting the page, the optional outside review, each redirected destination and same-origin browser resources. Unreadable rules or an explicit block stop the affected read. A resource that the reader may fetch can still be restricted for search crawlers. The report flags those differences.
+
 ## What the score means
 
 | Area | Checks |
@@ -41,7 +43,7 @@ Choose **Try edits** to compare proposed rules with the live decisions for that 
 | Relevance | Related questions, buyer requirements, trade-offs, intended audience |
 | Trust | Evidence for claims, a supplied outside source, product and seller identity |
 
-A pass earns one point, a partial earns half, and a gap earns zero. The score is the percentage of available points earned. Unchecked items are excluded. Fewer than four assessed checks leave a report unscored. The score also pauses when a scored search crawler is blocked, indexing or snippets are restricted, an explicit buyer requirement conflicts with the offer, or a supplied article appears to criticize the brand. Review the evidence and rerun to verify changes. Older reports retain their original scoring method.
+A pass earns one point, a partial earns half, and a gap earns zero. The score is the percentage of available points earned. Unchecked items are excluded. Fewer than four assessed checks leave a report unscored. The score also pauses for blocked search crawlers, unverified public crawl rules, indexing or snippet restrictions, buyer conflicts, conflicting stock signals, an unavailable offer for a buyer or apparent criticism in a supplied article. Review the evidence and rerun to verify changes. Older reports retain their original scoring method.
 
 **The score measures evidence coverage.** It cannot establish indexing, ranking, recommendations or conversion. English copy checks use rules that can miss nuance. A partial browser replay can miss late or third-party content. Inspect the excerpts and compare like-for-like inputs. A blocked page or missing price may matter more than several passing checks.
 
@@ -83,6 +85,8 @@ For live frontend development, keep the API running and run `npm run dev` from `
 ```
 
 The default tests use local fixtures and mocked model responses. Browser tests exercise the production bundle and skip if it has not been built. The separate `evals/` suite can use paid providers and is excluded from the default run.
+
+With Playwright WebKit installed, run `SHORTLIST_TEST_BROWSER=webkit .venv/bin/python -m pytest -q tests/test_workspace.py` to check the same workflows in WebKit. Both engines check print layout. Chromium also verifies PDF output.
 
 ### Code map
 

@@ -57,6 +57,12 @@ export interface Plan {
 }
 export interface Metrics {
   excluded: number;
+  overlap?: {
+    left: string;
+    right: string;
+    urls: { shared: number; unique: number };
+    domains: { shared: number; unique: number };
+  }[];
   groups: {
     provider: Provider | "import";
     mode: Answer["mode"];

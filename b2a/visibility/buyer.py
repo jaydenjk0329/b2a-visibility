@@ -203,7 +203,7 @@ def visible_prices(text: str) -> dict:
     values = {}
     for m in PRICE.finditer(text):
         if re.search(
-            r"\b(?:tax|sales tax|shipping|delivery|save|fees?|discount|orders over|orders above)\s*[:+]?\s*$",
+            r"\b(?:tax|sales tax|shipping|delivery|save|fees?|discount|orders over|orders above)\s*(?:[:+]|is|costs?)?\s*$",
             text[max(0, m.start() - 30) : m.start()],
             re.I,
         ):
@@ -228,7 +228,107 @@ def price_discrepancy(text: str, data: dict) -> str:
     return ""
 
 
-def _price_match(budget: re.Match, text: str, data: dict) -> tuple[str, str]:
+# Presence of a stock *word* is not evidence that a buyer can order today.
+_NOW = re.compile(r"\b(?:in[- ]stock|available (?:now|today)|ready to ship)\b", re.I)
+_INVENTORY = re.compile(
+    r"\b(?:not (?:currently )?(?:in[- ]stock|available(?: now| today)?)|no longer available|"
+    r"out[- ]of[- ]stock|sold[- ]out|currently unavailable|temporarily unavailable|discontinued|"
+    r"(?:on )?back[- ]?order(?:ed)?|pre[- ]?orders?|in[- ]stock|available (?:now|today)|ready to ship)\b",
+    re.I,
+)
+_STOCK_VALUES = {
+    "instock": "available",
+    "availablenow": "available",
+    "availabletoday": "available",
+    "readytoship": "available",
+    "outofstock": "unavailable",
+    "soldout": "unavailable",
+    "currentlyunavailable": "unavailable",
+    "temporarilyunavailable": "unavailable",
+    "discontinued": "unavailable",
+    "nolongeravailable": "unavailable",
+}
+
+
+def stock_state(text: str, data: dict) -> tuple[str, str]:
+    """Compare explicit stock statements without resolving competing variants by guesswork."""
+    hits = {}
+
+    def add(value: str, label: str):
+        token = re.sub(r"[-_ ]", "", value.rsplit("/", 1)[-1].lower())
+        state = _STOCK_VALUES.get(token, "")
+        if token.startswith("not"):
+            state = "unavailable"
+        if token.startswith(("preorder", "presale", "backorder", "onbackorder")):
+            state = "later"
+        if state:
+            hits.setdefault(state, label)
+
+    if availability := data.get("availability"):
+        add(availability, f"Offer metadata · {availability}")
+    for match in _INVENTORY.finditer(text):
+        before, after, line = context.passage(text, match)
+        if re.search(r"\b(?:when|if|until|unless|never|not|no longer)\s+$", before, re.I) or re.match(
+            r"^\s*(?:\?|(?:only )?(?:for|on|with)\b)", after, re.I
+        ):
+            hits.setdefault("conditional", line[:145])
+        else:
+            add(match[0], line[:145])
+        if len(hits) > 1:
+            break
+    if not hits:
+        return "missing", "No definite current stock status found."
+    quote = " · ".join(hits.values())
+    if data.get("ambiguous") or len(hits) > 1 or "conditional" in hits:
+        return "review", quote
+    return next(iter(hits)), quote
+
+
+_DELIVERED = re.compile(
+    r"\b(?:(?:including|with|after|plus|incl\.?) (?:standard )?(?:shipping|delivery)|"
+    r"(?:shipping|delivery) included|delivered|all[- ]in|total (?:cost|price))\b",
+    re.I,
+)
+_SHIPPING_LINE = re.compile(
+    r"(?:flat[- ]rate )?(?:shipping|delivery)(?: charge| cost)?\s*(?:is|costs?|:)?\s*(" + MONEY + r")\.?",
+    re.I,
+)
+
+
+def _delivered_match(prompt: str, text: str, price: str, cap: Decimal, strict: bool, ambiguous: bool):
+    """Only add an explicitly stated, unconditional charge to a single offer."""
+    unknown = (
+        "review",
+        f"Listed price {price}. Confirm shipping, currency, taxes and any fees before comparing the total.",
+    )
+    if ambiguous:
+        return unknown
+    lines = [s for s in context.sentences(text) if re.search(r"\b(?:shipping|delivery)\b", s, re.I)]
+    if len(lines) != 1:
+        return unknown
+    if re.fullmatch(r"free (?:standard )?(?:shipping|delivery)\.?", lines[0], re.I):
+        charge = Decimal(0)
+    elif match := _SHIPPING_LINE.fullmatch(lines[0]):
+        if _currency(match[1]) != _currency(price) and {_currency(price), _currency(match[1])} != {
+            "USD",
+            "$",
+        }:
+            return unknown
+        charge = _amount(match[1])
+    else:
+        return unknown
+    if charge is None:
+        return unknown
+    subtotal = _amount(price) + charge
+    message = f"Item {price} plus shipping {charge} gives {subtotal} {_currency(price)} before taxes and fees. Confirm the checkout total."
+    if subtotal > cap or (strict and subtotal == cap):
+        return "conflict", message
+    if re.search(r"\b(?:all[- ]in|tax(?:es)?|fees?|total|delivered)\b", prompt, re.I):
+        return "review", message
+    return "found", message
+
+
+def _price_match(budget: re.Match, text: str, data: dict, prompt: str) -> tuple[str, str]:
     cap = _amount(budget[2])
     symbol = _currency(budget[2])
     values = visible_prices(text)
@@ -260,7 +360,10 @@ def _price_match(budget: re.Match, text: str, data: dict) -> tuple[str, str]:
         and not (symbol == "$" and _currency(price) == "USD")
     ):
         return "review", f"Confirm the currency and amount shown as {price}."
-    fits = amount < cap if budget[1].lower() in {"under", "below", "less than"} else amount <= cap
+    strict = budget[1].lower() in {"under", "below", "less than"}
+    fits = amount < cap if strict else amount <= cap
+    if fits and _DELIVERED.search(prompt):
+        return _delivered_match(prompt, text, price, cap, strict, data.get("ambiguous", False))
     return (
         "found" if fits else "conflict"
     ), f"Listed price {price}. Check fees, billing period and the final total separately."
@@ -276,9 +379,20 @@ def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
     rows = []
     rest = prompt
     if budget := BUDGET.search(prompt):
-        state, evidence = _price_match(budget, text, data)
+        state, evidence = _price_match(budget, text, data, prompt)
         rows.append({"label": budget[0], "state": state, "evidence": evidence})
         rest = rest.replace(budget[0], " ")
+    if request := _NOW.search(rest):
+        before = rest[: request.start()]
+        if not re.search(r"\b(?:not|isn't|without|out of)\s+$", before, re.I):
+            state, detail = stock_state(text, data)
+            outcome = {
+                "available": "found",
+                "unavailable": "conflict",
+                "later": "conflict",
+            }.get(state, state)
+            rows.append({"label": request[0].lower(), "state": outcome, "evidence": detail})
+            rest = _NOW.sub(" ", rest)
     # Keep numbers with their units and protect explicit multi-word requirements.
     phrases = re.compile(
         r'["“]([^"”]{2,65})["”]|(?:\b(?:no|without|free|not)\s+[\w-]+)|(?:\b' + MEASURE + r")", re.I
@@ -299,7 +413,7 @@ def buyer_needs(prompt: str, text: str, data: dict) -> list[dict]:
             pattern += "s?"
         candidate = re.compile(r"(?<!\w)" + pattern + r"(?!\w)", re.I)
         state, reason, quote = context.constraint(need, candidate, text, data.get("title", ""))
-        if state == "found" and data.get("ambiguous"):
+        if state in {"found", "conflict"} and data.get("ambiguous"):
             state, reason = "review", "Several offers are present. Check this variant."
         evidence = clean(reason + " " + quote)
         rows.append({"label": need, "state": state, "evidence": evidence, "quote": quote, "reason": reason})

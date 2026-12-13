@@ -69,6 +69,9 @@ class Content:
     bad_schema: int = 0
     offer_count: int = 0
     fragment_links: int = 0
+    scripted_links: int = 0
+    nofollow_links: int = 0
+    nosnippet_sections: int = 0
 
 
 def _metadata(soup, url, out):
@@ -178,6 +181,24 @@ def extract(html: str, url: str) -> Content:
     _metadata(soup, url, out)
     for node in soup.select("head,script,style,noscript,svg,template,[hidden],iframe"):
         node.decompose()
+    out.nosnippet_sections = len(
+        soup.select(
+            "span[data-nosnippet], section[data-nosnippet], div[data-nosnippet]",
+            limit=600,
+        )
+    )
+    out.scripted_links = len(
+        soup.select(
+            "a[onclick]:not([href]), [role=link][onclick]:not([href]), a[href^='javascript:' i]",
+            limit=600,
+        )
+    )
+    for action in soup.select("button[onclick]", limit=600):
+        if re.search(
+            r"\b(?:location(?:\.href)?\s*=|location\.(?:assign|replace)\s*\(|window\.open\s*\()",
+            action["onclick"],
+        ):
+            out.scripted_links += 1
     for tag in soup.find_all("a", href=True, limit=600):
         href = tag["href"].strip()
         if href.startswith(("#/", "#!/")):
@@ -185,6 +206,8 @@ def extract(html: str, url: str) -> Content:
         if href.startswith("#"):
             continue
         if target := link(url, href):
+            if any(str(rel).casefold() == "nofollow" for rel in tag.get("rel", [])):
+                out.nofollow_links += 1
             out.links.append((clean(tag.get_text(" ", strip=True))[:130], target))
     body = soup.body or soup
     out.text = clean(body.get_text(" ", strip=True))[:150_000]

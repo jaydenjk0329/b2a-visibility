@@ -116,6 +116,40 @@ def suggestions(report: dict) -> list[dict]:
     return out
 
 
+def _overlap(groups: dict) -> list[dict]:
+    """Descriptive URL/domain Jaccard on matched observations with known source lists."""
+    pairs = defaultdict(dict)
+    for (provider, engine, mode, brand, peers), rows in groups.items():
+        for row in rows:
+            key = (row["prompt"], row["intent"], row.get("segment", ""), brand, peers, mode)
+            channel = (provider, engine)
+            # History is newest first. An unanswered citation question in a
+            # newer row must not silently fall back to a better older sample.
+            pairs[key].setdefault(channel, row)
+
+    def compare(a, b, key):
+        left = {r[key] for r in a["sources"]}
+        right = {r[key] for r in b["sources"]}
+        return {"shared": len(left & right), "unique": len(left | right)}
+
+    out = []
+    for samples in pairs.values():
+        available = [x for x in samples.values() if x["sources"] and x.get("cited") is not None]
+        for i, a in enumerate(available):
+            for b in available[i + 1 :]:
+                out.append(
+                    {
+                        "left": a["id"],
+                        "right": b["id"],
+                        "urls": compare(a, b, "url"),
+                        "domains": compare(a, b, "domain"),
+                    }
+                )
+                if len(out) == 12:
+                    return out
+    return out
+
+
 def metrics(answers: list[dict]) -> dict:
     """Share = brand-present responses / all brand-present pairs in a fixed watchlist.
 
@@ -205,4 +239,4 @@ def metrics(answers: list[dict]) -> dict:
                 "misses": misses[:8],
             }
         )
-    return {"excluded": excluded, "groups": summaries}
+    return {"excluded": excluded, "groups": summaries, "overlap": _overlap(groups)}

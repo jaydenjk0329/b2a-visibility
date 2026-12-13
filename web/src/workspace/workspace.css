@@ -755,3 +755,6 @@ body:has(.sl-modal[open]) { overflow: hidden; }
 
 .question-edit textarea { field-sizing:content; min-height:92px; max-height:170px; }
 .robots-page .code-area + .sl-small { margin-top:6px; }
+
+.feed-options { border-top:1px solid var(--sl-line); padding-top:16px; }
+.feed-options .sl-grid2 { margin-top:16px; }

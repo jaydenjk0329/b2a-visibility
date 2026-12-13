@@ -238,6 +238,45 @@ export function Observations({ report }: { report: Report }) {
       {groups.map((g, i) => (
         <DiscoveryGroup key={i} group={g} />
       ))}
+      {!!report.metrics.overlap?.length && (
+        <details className="sl-stack">
+          <summary>Which sources do the models share?</summary>
+          <p className="sl-small">
+            Each fraction shows shared sources over all distinct sources in the pair (Jaccard overlap). We
+            compare the latest replies to the same question for the same segment, intent, collection method
+            and names. We show up to 12 pairs with known citations.
+          </p>
+          {report.metrics.overlap.map(({ left, right, urls, domains }) => {
+            const a = report.answers.find((x) => x.id === left);
+            const b = report.answers.find((x) => x.id === right);
+            if (!a || !b) return null;
+            return (
+              <div key={left + right} className="sl-tip">
+                <strong>
+                  {a.engine} and {b.engine}
+                </strong>
+                <p>{a.prompt}</p>
+                <p className="sl-small">
+                  {a.segment || a.intent} · Shared URLs {urls.shared}/{urls.unique} · Shared domains{" "}
+                  {domains.shared}/{domains.unique}
+                </p>
+                <div className="sl-actions">
+                  {[a, b].map((answer) => (
+                    <button
+                      key={answer.id}
+                      type="button"
+                      className="sl-link"
+                      onClick={() => review(answer.id)}
+                    >
+                      Review {answer.engine} <ArrowRight size={14} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </details>
+      )}
       {excluded > 0 && (
         <p className="sl-small">
           {excluded} {excluded === 1 ? "answer excluded" : "answers excluded"} because the question named a
