@@ -59,6 +59,9 @@ export interface Settings {
   shoppers: boolean;
 }
 export interface Answer {
+  identity_key?: string;
+  matched_aliases?: string[];
+  prompted_by?: string[];
   context?: string;
   search_setting?: SearchSetting;
   round_id?: string;
@@ -88,7 +91,13 @@ export interface Answer {
     word_share: number;
     weighted_share: number;
   } | null;
-  sources: { url: string; domain: string; title: string; group: "site" | "community" | "other" }[];
+  sources: {
+    url: string;
+    domain: string;
+    title: string;
+    declared?: boolean;
+    group: "site" | "community" | "other";
+  }[];
   queries: string[];
   review?: { verdict: Verdict; note: string };
 }
@@ -122,6 +131,7 @@ export interface Report extends Snapshot {
     excerpts: string[];
     links: { label: string; url: string }[];
   }[];
+  identity?: { brand: string; aliases: string[]; domains: string[] };
   source_notes?: Record<string, SourceNote>;
   method?: number;
   suggestions?: { url: string; label: string; topic: string }[];

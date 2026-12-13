@@ -25,7 +25,16 @@ export type Topic = Totals & {
   rivals: { name: string; hits: number }[];
 };
 export type Host = { domain: string; answers: string[]; misses: number; questions: number };
+export type SourceMix = {
+  samples: number;
+  linked: number;
+  outside: number;
+  labeled: number;
+  roles: { role: "site" | keyof typeof roles; answers: string[] }[];
+  next_url: string | null;
+};
 export type GeoData = {
+  source_mix: { all: SourceMix; competing: SourceMix };
   key: string;
   round_id: string;
   search_setting: SearchSetting;
@@ -85,6 +94,18 @@ export const roles = {
   community: "Social or community",
   partner: "Partner or distributor",
 };
+export const sourceLabel = (role: "site" | keyof typeof roles) =>
+  role === "site" ? "Your site" : roles[role];
+export function sourceSummary(group: Group) {
+  const { all, competing } = group.source_mix;
+  return [all, competing].map((mix, i) =>
+    [
+      i ? "Competitor only" : "All replies",
+      fraction(mix.linked, mix.samples) + " with URLs",
+      ...mix.roles.map((row) => sourceLabel(row.role) + " " + fraction(row.answers.length, mix.linked)),
+    ].join(" · ")
+  );
+}
 export type SourceNote = { role: keyof typeof roles; note: string };
 export type GeoProps = {
   report: Report;
@@ -174,6 +195,9 @@ export function exportGeo(report: Report, round: Round, group: Group, prior?: Gr
     round.note,
     cohort(group),
     "Tracked names · " + group.names.map((n) => n.name).join(", "),
+    report.identity &&
+      "Brand settings · " +
+        [report.identity.brand, ...report.identity.aliases, ...report.identity.domains].join(" · "),
     "\nVISIBILITY",
     summarize(group.totals),
     "Known site links and reviewed recommendations have their own denominators. A dash indicates there are no eligible observations.",
@@ -204,6 +228,9 @@ export function exportGeo(report: Report, round: Round, group: Group, prior?: Gr
           ),
         ]
       : []),
+    "\nCITATIONS BY SOURCE TYPE",
+    ...sourceSummary(group),
+    "A type counts once per reply with a URL. One reply can include multiple types. Labels are project judgments.",
     "\nCITED DOMAINS",
     ...group.hosts.map(
       (h) => h.domain + " · " + h.answers.length + " replies · " + h.misses + " without " + group.brand
@@ -217,6 +244,7 @@ export function exportGeo(report: Report, round: Round, group: Group, prior?: Gr
         return [
           "\n" + dateText(a.created_at) + " · " + (a.review?.verdict || "unreviewed"),
           a.review?.note,
+          a.matched_aliases?.length ? "Also matched · " + a.matched_aliases.join(", ") : undefined,
           a.text,
           ...a.sources.map(
             (s) =>

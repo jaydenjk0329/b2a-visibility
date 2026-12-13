@@ -416,10 +416,16 @@ export function AnswerEvidence({ answer: a, demo }: { answer: Answer; demo: bool
                   {s.title !== s.domain ? " · " + s.domain : ""} <ArrowUpRight size={14} />
                 </a>
               )}
-              <small>{sourceGroup[s.group]}</small>
+              <small>{s.declared ? "Additional official site" : sourceGroup[s.group]}</small>
             </li>
           ))}
         </ol>
+      )}
+      {!!a.matched_aliases?.length && (
+        <p className="sl-small">Also matched · {a.matched_aliases.join(", ")}</p>
+      )}
+      {!!a.prompted_by?.length && (
+        <p className="sl-small">Brand settings matched the question · {a.prompted_by.join(", ")}</p>
       )}
       {!!Object.keys(a.competitors).length && (
         <div className="sl-actions">

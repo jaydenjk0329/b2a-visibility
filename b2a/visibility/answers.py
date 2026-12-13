@@ -90,6 +90,14 @@ def in_prompt(name: str, text: str) -> bool:
     return bool(name and re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text, re.I))
 
 
+def site_in_prompt(site: str, prompt: str) -> bool:
+    return bool(site and re.search(r"(?<![\w-])" + re.escape(site) + r"(?![\w-]|\.\w)", prompt, re.I))
+
+
+def name_prose(text: str) -> str:
+    return re.sub(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", " ", text, flags=re.I)
+
+
 _BIBLIOGRAPHY = re.compile(
     r"^[ \t]*(?:#{1,6}[ \t]*)?[*_]{0,2}(?:sources(?: cited)?|references|bibliography|works cited)"
     r"[*_]{0,2}[:：]?[*_]{0,2}[ \t]*\r?$",
@@ -219,7 +227,7 @@ def observe(
         citation(url)
     prose, exposure = _prose_and_exposure(pieces, refs)
     # A linked domain in a bibliography should not count as a brand mention.
-    prose = re.sub(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", " ", prose, flags=re.I)
+    prose = name_prose(prose)
     cited = any(r["group"] == "site" for r in refs)
     if not official or not cited and (uncertain or not refs and not live):
         cited = None
@@ -236,11 +244,8 @@ def observe(
         "provider": "openai" if live else "import",
         "primed_competitors": [n for n in question.competitors if in_prompt(n, question.prompt)],
         "intent": question.intent,
-        "prompted": in_prompt(question.brand, question.prompt)
-        or bool(
-            official
-            and re.search(r"(?<![\w-])" + re.escape(official) + r"(?![\w-]|\.\w)", question.prompt, re.I)
-        ),
+        "prompted": in_prompt(question.brand, question.prompt) or site_in_prompt(official, question.prompt),
+        "citation_incomplete": uncertain,
         "mentioned": mentioned(question.brand, prose),
         "cited": cited,
         "exposure": exposure if not uncertain and cited else None,

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarPlus,
+  BookOpenCheck,
   ChartNoAxesCombined,
   Check,
   ChevronRight,
@@ -14,8 +15,10 @@ import {
   Quote,
   Repeat2,
   Search,
+  Settings2,
   UsersRound,
 } from "lucide-react";
+import { GeoIdentity } from "./GeoIdentity";
 import { GeoCoverage } from "./GeoCoverage";
 import { AddAnswer } from "./Answers";
 import { Benchmark, type Seed } from "./Benchmark";
@@ -33,6 +36,8 @@ import {
   pairs,
   rate,
   roles,
+  sourceLabel,
+  sourceSummary,
   summarize,
   type GeoProps,
   type Group,
@@ -268,6 +273,70 @@ function BrandPresence({ group }: { group: Group }) {
           ? "Each tracked name counts once per reply. Shares describe these names only."
           : "Each bar shows the replies naming that brand. One reply can mention several brands."}
       </p>
+    </section>
+  );
+}
+
+function CitationMix({
+  group,
+  answers,
+  review,
+  open,
+}: {
+  group: Group;
+  answers: Map<string, Answer>;
+  review: (link: Link) => void;
+  open: Open;
+}) {
+  const [lost, pick] = useState(false);
+  const selected = lost ? group.source_mix.competing : group.source_mix.all;
+  const candidate = selected.next_url
+    ? selected.roles
+        .find((s) => s.role === "unknown")
+        ?.answers.map((id) => answers.get(id)?.sources.find((s) => s.url === selected.next_url))
+        .find((s) => s !== undefined)
+    : undefined;
+  if (!group.source_mix.all.linked) return null;
+  return (
+    <section className="sl-card sl-stack geo-mix">
+      <CardTitle icon={<ChartNoAxesCombined size={18} />}>Citations by source type</CardTitle>
+      {group.totals.competing > 0 && (
+        <div className="sl-switch" role="group" aria-label="Source sample">
+          <button aria-pressed={!lost} onClick={() => pick(false)}>
+            All replies
+          </button>
+          <button aria-pressed={lost} onClick={() => pick(true)}>
+            Competitor only
+          </button>
+        </div>
+      )}
+      <p className="sl-small">
+        {lost && "These replies name a tracked competitor and omit " + group.brand + ". "}
+        {selected.linked} of {selected.samples} {selected.samples === 1 ? "reply has" : "replies have"} URLs.{" "}
+        {selected.linked > 0 && "Each type counts once per linked reply. A reply can include several types."}
+      </p>
+      <div>
+        {selected.roles.map((row) => (
+          <button key={row.role} className="geo-type" onClick={() => open(row.answers)}>
+            <span>{sourceLabel(row.role)}</span>
+            <b>{fraction(row.answers.length, selected.linked)}</b>
+            <ArrowRight size={15} />
+          </button>
+        ))}
+      </div>
+      {selected.outside > 0 && (
+        <p className="sl-small">
+          {selected.labeled} of {selected.outside} outside {selected.outside === 1 ? "URL has" : "URLs have"}{" "}
+          a manual classification. Community labels can come from a known domain. Verify ownership and
+          funding.
+        </p>
+      )}
+      {candidate && (
+        <button className="sl-link" onClick={() => review(candidate)}>
+          Review {candidate.domain}
+          <ArrowRight size={14} />
+        </button>
+      )}
     </section>
   );
 }
@@ -686,6 +755,12 @@ function GeoPrint({
       <h2>Generative engine optimization · {round.name}</h2>
       {report.demo && <p>Fictional sample. No live model results.</p>}
       {round.note && <p>{round.note}</p>}
+      {report.identity && (
+        <p>
+          Brand settings ·{" "}
+          {[report.identity.brand, ...report.identity.aliases, ...report.identity.domains].join(" · ")}
+        </p>
+      )}
       {group ? (
         <>
           <section>
@@ -711,6 +786,9 @@ function GeoPrint({
                     </p>
                   )
               )}
+            {sourceSummary(group).map((line) => (
+              <p key={line}>{line}</p>
+            ))}
             {!!group.hosts.length && (
               <p>
                 Cited domains · {group.hosts.map((h) => h.domain + " (" + h.answers.length + ")").join(", ")}
@@ -770,11 +848,18 @@ export function Geo(props: GeoProps) {
   const [refId, compare] = useState("");
   const [key, select] = useState("");
   const [newRound, start] = useState(false);
+  const [identity, configure] = useState(false);
   const [add, test] = useState<Parameters<Test>[0]>();
   const [inspect, view] = useState<string[]>([]);
   const [source, review] = useState<Link>();
   const controls = useRef<HTMLDivElement>(null);
   const tests = useRef<HTMLDivElement>(null);
+  const sources = useRef<HTMLDivElement>(null);
+  const evidence = useRef<HTMLDivElement>(null);
+  function jump(panel: HTMLElement | null) {
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: "start" });
+  }
   const latest = latestRound(report);
   const round = report.rounds.find((r) => r.id === collection) ?? latest;
   const current = latest === round;
@@ -826,6 +911,26 @@ export function Geo(props: GeoProps) {
     test(a);
   }
   const focus = shown[0];
+  const shortcuts = (
+    <div className="sl-actions geo-shortcuts">
+      {group && (
+        <button className="sl-link" onClick={() => jump(sources.current)}>
+          <Quote size={15} />
+          Cited sources
+        </button>
+      )}
+      <button className="sl-link" onClick={() => jump(evidence.current)}>
+        <BookOpenCheck size={16} />
+        Check page evidence
+      </button>
+      {!report.demo && current && (
+        <button className="sl-link" onClick={() => jump(tests.current)}>
+          <ListChecks size={16} />
+          Questions &amp; imports
+        </button>
+      )}
+    </div>
+  );
   return (
     <>
       <div className="geo-display sl-stack">
@@ -843,6 +948,12 @@ export function Geo(props: GeoProps) {
             </p>
           </div>
           <div className="sl-actions">
+            {!report.demo && (
+              <button className="sl-link" disabled={busy} onClick={() => configure(true)}>
+                <Settings2 size={15} />
+                Brand settings
+              </button>
+            )}
             {group && (
               <button
                 className="sl-link"
@@ -953,6 +1064,15 @@ export function Geo(props: GeoProps) {
             )}
           </div>
         )}
+        {report.identity && (
+          <div className="sl-small geo-round-note">
+            <strong>{report.identity.brand} matching</strong>
+            {!!report.identity.aliases.length &&
+              " · Alternate spellings for this brand · " + report.identity.aliases.join(", ")}
+            {!!report.identity.domains.length &&
+              " · Additional project sites · " + report.identity.domains.join(", ")}
+          </div>
+        )}
         {round.note && (
           <p className="sl-small geo-round-note">
             <strong>{round.name}</strong> · {round.note}
@@ -964,12 +1084,7 @@ export function Geo(props: GeoProps) {
               <p className="sl-small">
                 Tracked names · {group.names.map((n) => n.name).join(", ")}. Small samples vary.
               </p>
-              {!report.demo && current && (
-                <button className="sl-link" onClick={() => tests.current?.scrollIntoView({ block: "start" })}>
-                  <ListChecks size={16} />
-                  Questions &amp; imports
-                </button>
-              )}
+              {shortcuts}
             </div>
             {baseline &&
               (prior ? (
@@ -977,7 +1092,7 @@ export function Geo(props: GeoProps) {
               ) : (
                 <p className="sl-small">
                   No matching group in {baseline.label}. Check the model, search setting, context, method and
-                  tracked names.
+                  tracked names, including alternate spellings and sites.
                 </p>
               ))}
             <div className="geo-work">
@@ -988,9 +1103,18 @@ export function Geo(props: GeoProps) {
               </div>
               <div className="sl-stack">
                 <BrandPresence group={group} />
-                <SourceList
-                  key={group.round_id + group.key}
-                  report={report}
+                <div ref={sources} tabIndex={-1} className="geo-jump">
+                  <SourceList
+                    key={group.round_id + group.key}
+                    report={report}
+                    group={group}
+                    answers={answers}
+                    review={review}
+                    open={view}
+                  />
+                </div>
+                <CitationMix
+                  key={"mix-" + group.round_id + group.key}
                   group={group}
                   answers={answers}
                   review={review}
@@ -1000,7 +1124,10 @@ export function Geo(props: GeoProps) {
             </div>
           </>
         ) : (
-          <Empty report={report} round={round} recorded={recorded} test={startAnswer} />
+          <>
+            <Empty report={report} round={round} recorded={recorded} test={startAnswer} />
+            {shortcuts}
+          </>
         )}
         {recorded.length > eligible && (
           <div className="sl-small">
@@ -1013,14 +1140,16 @@ export function Geo(props: GeoProps) {
             .
           </div>
         )}
-        <GeoCoverage
-          key={round.id + (group?.key || "")}
-          report={report}
-          group={group}
-          active={current}
-          open={view}
-          test={startAnswer}
-        />
+        <div ref={evidence} tabIndex={-1} className="geo-jump">
+          <GeoCoverage
+            key={round.id + (group?.key || "")}
+            report={report}
+            group={group}
+            active={current}
+            open={view}
+            test={startAnswer}
+          />
+        </div>
         {!report.demo && current && baseline && (
           <RetestQueue
             reference={baseline.reference}
@@ -1030,7 +1159,7 @@ export function Geo(props: GeoProps) {
           />
         )}
         {!report.demo && current && (
-          <div ref={tests} className="geo-benchmark">
+          <div ref={tests} tabIndex={-1} className="geo-benchmark geo-jump">
             <Benchmark {...props} test={startAnswer} />
           </div>
         )}
@@ -1062,6 +1191,7 @@ export function Geo(props: GeoProps) {
           </p>
           <SourceLinks ids={["geo", "earned", "bias"]} settings={props.settings} />
         </details>
+        {identity && <GeoIdentity {...props} initial={group?.brand} close={() => configure(false)} />}
         {newRound && (
           <RoundForm
             {...props}

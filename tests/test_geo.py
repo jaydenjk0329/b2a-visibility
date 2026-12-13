@@ -440,3 +440,176 @@ def test_unresolved_budget_offer_not_scored(display, offers, paused):
     assert (report["needs"][0]["state"] == "review") == paused
     if paused:
         assert "seller" in next(c["hold"] for c in report["checks"] if c["id"] == "identity")
+
+
+def identity_preview(client, path, profile):
+    r = client.post(path + "/identity/preview", json=profile)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def apply_rules(client, path, profile):
+    preview = identity_preview(client, path, profile)
+    r = client.put(path + "/identity", json={"profile": profile, "preview": preview["preview"]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_identity_reversible_rule_fixture_and_precise_citations(client):
+    path = setup(client, True)
+    profile = {"brand": "Sunleaf", "aliases": ["Sun Leaf", "Leaf+"], "domains": ["https://www.sunleaf.ca/"]}
+    sample = {
+        **BASELINE,
+        "text": "Sun Leaf is a good fit. https://store.sunleaf.ca/bags Also see Mesa.",
+        "sources": [],
+    }
+    original = client.post(path + "/answers", json=sample).json()
+    row = original["answers"][0]
+    assert row["cited"] is False and not row["mentioned"] and row["exposure"] is None
+    rev = original["metrics"]["groups"][0]["key"]
+    preview = identity_preview(client, path, profile)
+    assert (preview["mentions"], preview["cited"], preview["changed"]) == (1, 1, 1)
+    assert preview["profile"]["domains"] == ["sunleaf.ca"]
+    assert not client.get(path).json().get("identity")
+    changed = apply_rules(client, path, profile)
+    new = changed["answers"][0]
+    assert new["mentioned"] and new["matched_aliases"] == ["Sun Leaf"] and new["cited"]
+    assert new["sources"][0]["declared"] and new["exposure"]["positions"] == [1]
+    assert changed["metrics"]["groups"][0]["key"] != rev
+    assert changed["summary"] == original["summary"]
+    assert storage.get(original["id"])["answers"] == original["answers"]
+    assert (
+        client.put(path + "/sources", json={"url": new["sources"][0]["url"], "role": "editorial"}).status_code
+        == 422
+    )
+    reset = apply_rules(client, path, {"brand": "Sunleaf"})
+    assert reset["answers"] == original["answers"] and "identity" not in reset
+    assert reset["metrics"] == original["metrics"]
+
+
+def test_identity_discovery_excludes_alias_and_domain_primes_not_bibliographies(client):
+    path = setup(client, True)
+    profile = {"brand": "Sunleaf", "aliases": ["Sun Leaf", "Leaf+"], "domains": ["cedarshop.ca"]}
+    apply_rules(client, path, profile)
+    changes = [
+        {"prompt": "What do you think about Sun Leaf?"},
+        {"prompt": "Which bags are available at store.cedarshop.ca?"},
+        {"text": "Sun Leaflet is different.\n\nSources:\nSun Leaf https://cedarshop.ca/ref"},
+        {"text": "Leaf+ is good. https://not-cedarshop.ca/bag"},
+        {"text": "Consider store.cedarshop.ca.", "prompt": "What is at cedarshop.ca.example.org?"},
+        {"text": "Sun Leaf works here.", "brand": "Another"},
+        {"text": "Sun Leaf and Leaf+ and Sunleaf."},
+    ]
+    r = client.post(path + "/import", json={"answers": [{**BASELINE, "sources": [], **ch} for ch in changes]})
+    assert r.status_code == 200, r.text
+    saved = r.json()
+    a, b, c, d, e, f, g = saved["answers"][::-1]
+    assert a["prompted_by"] == ["Sun Leaf"] and b["prompted_by"] == ["cedarshop.ca"]
+    assert (c["mentioned"], c["cited"], c["exposure"]) == (False, True, None)
+    assert d["mentioned"] and d["cited"] is False
+    assert not e["prompted"] and not e["mentioned"] and e["cited"] is None
+    assert not f["mentioned"] and g["matched_aliases"] == ["Sun Leaf", "Leaf+"]
+    assert saved["metrics"]["excluded"] == 2
+    assert sum(x["totals"]["mentions"] for x in saved["metrics"]["groups"]) == 2
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        {"aliases": ["SunLeaf"]},
+        {"aliases": ["Cedar", "cedar"]},
+        {"aliases": ["***"]},
+        {"aliases": ["https://foo.bar"]},
+        {"domains": ["youtube.com"]},
+        {"domains": ["amazon.co.uk"]},
+        {"domains": ["co.uk"]},
+        {"domains": ["github.io"]},
+        {"domains": ["store.sunleaf.ca"]},
+        {"domains": ["shop.ca/path"]},
+        {"domains": ["shop.ca#fragment"]},
+        {"domains": ["shop.ca", "www.shop.ca/"]},
+        {"domains": ["127.0.0.1"]},
+        {"domains": ["192.0.2.5"]},
+        {"domains": ["sunleaf.ca?test=1"]},
+        {"domains": ["shop.localhost"]},
+        {"domains": ["https://user@sunleaf.com"]},
+    ],
+)
+def test_identity_rejects_ambiguous_names_or_sites(client, rules):
+    assert (
+        client.post(setup(client, True) + "/identity/preview", json={"brand": "Sunleaf", **rules}).status_code
+        == 422
+    )
+
+
+def test_identity_never_credits_draft_official_links_or_rival_names(client):
+    path = setup(client)
+    for rules in ({"aliases": ["Mesa"]}, {"domains": ["sunleaf.ca"]}):
+        assert client.post(path + "/identity/preview", json={"brand": "Sunleaf", **rules}).status_code == 422
+    apply_rules(client, path, {"brand": "Sunleaf", "aliases": ["Sun Leaf"]})
+    r = client.post(path + "/answers", json={**BASELINE, "competitors": ["Sun leaf"]})
+    assert r.status_code == 422
+    sample = client.post(path + "/answers", json={**BASELINE, "text": "Sun Leaf works."}).json()["answers"][0]
+    assert sample["mentioned"] and sample["cited"] is None
+
+
+def test_profile_preview_requires_current_answers_and_preserves_conflicting_source_review(client):
+    path = setup(client, True)
+    profile = {"brand": "Sunleaf", "aliases": ["Sun Leaf"], "domains": ["sunleaf.ca"]}
+    preview = identity_preview(client, path, profile)
+    url = "https://sunleaf.ca/review"
+    client.post(path + "/answers", json={**BASELINE, "sources": [url]})
+    r = client.put(path + "/identity", json={"profile": profile, "preview": preview["preview"]})
+    assert r.status_code == 409
+    client.put(path + "/sources", json={"url": url, "role": "competitor"})
+    assert client.post(path + "/identity/preview", json=profile).status_code == 422
+    assert "identity" not in client.get(path).json()
+    assert client.get(path).json()["source_notes"][url]["role"] == "competitor"
+
+
+def test_explicit_refresh_inherits_matching_settings_for_the_same_url(client, monkeypatch):
+    path = setup(client, True)
+    profile = {"brand": "Sunleaf", "aliases": ["Sun Leaf"], "domains": ["sunleaf.ca", "sunleaf.co.uk"]}
+    previous = apply_rules(client, path, profile)
+
+    def same_site(brief):
+        return analyze(brief, network.Page(SITE, 200, b"<h1>Cedar</h1><p>Fits a laptop.</p>"))
+
+    monkeypatch.setattr(api, "audit", same_site)
+    assert (
+        client.post(BASE + "/audits", json={"url": SITE, "previous_id": previous["id"]}).json()["identity"]
+        == profile
+    )
+    assert "identity" not in client.post(BASE + "/audits", json={"url": SITE}).json()
+
+
+def test_source_mix_tracks_unique_replies_manual_credit_and_unclassified_urls(client):
+    path = setup(client, True)
+    rows = [
+        BASELINE,
+        {**BASELINE, "sources": [SOURCE, "https://reddit.com/r/bags"]},
+        {**BASELINE, "sources": [SOURCE, SITE], "text": "Sunleaf, Grove."},
+        {**BASELINE, "sources": []},
+        {**BASELINE, "prompt": "What about Mesa already?"},
+    ]
+    result = client.post(path + "/import", json={"answers": rows}).json()
+    a, b, c, d, _ = result["answers"][::-1]
+    mix = result["metrics"]["groups"][0]["source_mix"]
+    assert mix["all"]["next_url"] == SOURCE and mix["all"]["outside"] == 3 and mix["all"]["labeled"] == 0
+    assert mix["all"]["samples"] == 4 and mix["all"]["linked"] == 3
+    assert mix["competing"]["samples"] == 3 and mix["competing"]["linked"] == 2
+    assert mix["competing"]["roles"] == [
+        {"role": "unknown", "answers": [b["id"], a["id"]]},
+        {"role": "community", "answers": [b["id"]]},
+    ]
+    response = client.put(path + "/sources", json={"url": SOURCE, "role": "sponsored"}).json()
+    after = response["metrics"]["groups"][0]["source_mix"]
+    assert after["all"]["labeled"] == 1 and after["competing"]["next_url"] == SOURCE + "-2"
+    grouped = {r["role"]: r["answers"] for r in after["all"]["roles"]}
+    assert grouped == {
+        "sponsored": [c["id"], b["id"], a["id"]],
+        "unknown": [a["id"]],
+        "community": [b["id"]],
+        "site": [c["id"]],
+    }
+    assert response["metrics"]["groups"][0]["totals"] == result["metrics"]["groups"][0]["totals"]

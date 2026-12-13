@@ -32,14 +32,18 @@ class ReadError(Exception):
     """An expected problem reading an otherwise valid target."""
 
 
+def registered_site(host: str) -> str:
+    """The registrable domain with public and privately hosted suffixes recognized."""
+    return _extract(host).top_domain_under_public_suffix
+
+
 def domain(url: str) -> str:
     """Group subdomains, keeping separate hosted tenants and country suffixes."""
     try:
         host = urlsplit(url).hostname or ""
     except ValueError:
         return ""
-    data = _extract(host)
-    return data.top_domain_under_public_suffix or host.removeprefix("www.")
+    return registered_site(host) or host.removeprefix("www.")
 
 
 def _global(address: str) -> bool:

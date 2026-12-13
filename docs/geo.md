@@ -29,6 +29,16 @@ Download the template under **Import answers**. Enter one JSON object per line o
 
 Use `"on"`, `"off"` or `"unknown"` for `search_setting`. Optional `queries` accepts up to 20 strings of at most 600 characters each. Older imports have an unknown setting and empty context. The recording timestamp reflects when Shortlist received the answer. Include the original collection window in your notes when working with historical data. A missing source list in a pasted reply cannot establish the absence of a citation.
 
+## Choose brand spellings and official sites
+
+Use **Brand settings** to review alternate spellings and other sites you control. Enter up to ten names for one tracked brand and five extra registered domains for the audited property. The main domain already includes its subdomains. A separately hosted store on a recognized private suffix counts as its own site. The tool rejects some common shared platforms. It cannot verify domain ownership or recognize every marketplace.
+
+Use precise names. A short word shared with another company can introduce false positives. Names use case-insensitive word boundaries. A recognized bibliography or a bare domain alone does not count as a name in prose. If a prompt includes the brand, one of the chosen spellings or one of the official sites, it stays out of discovery.
+
+**Preview changes** reports net changes across all replies, including branded questions. Review the examples before applying them. Additional names apply when that brand is the subject. Sites apply to all replies in the project. If an outside site already has a saved classification or note, review and clear it before adding the site. A draft supports names only.
+
+Matching recalculates across saved rounds. Original text, annotations and manual verdicts stay in place. Clear the extra names and sites and preview the reset to restore original matching. A direct recheck with the same final URL carries settings forward. Cross-audit comparisons exclude different matching settings.
+
 ## Read the result
 
 Each group has one model, collection method, provider, search setting, context and set of tracked names. The discovery measures exclude prompts containing the tracked brand, its known site or a tracked rival. Questions of type `other` remain available for separate research.
@@ -49,6 +59,7 @@ For an inline link, Shortlist divides words in its sentence among distinct linke
 
 - Open a buyer question and read the full reply. Check the cited URLs, named competitors and any search queries actually reported by the provider. Look for mismatches between a brand mention and the buyer’s real constraints.
 - Expand a domain and inspect the particular link. Classify ownership and commercial relationships manually. A different domain may belong to a rival, a retailer or an affiliate. A label applies to that URL across this project.
+- Open **Citations by source type** to see the sources used in all replies or just in replies naming a rival and omitting your brand. Select a type to read the matching replies. Only replies with URLs enter the denominator. Multiple links of the same type count once per reply. Several types can appear in a single reply. Community platforms may be recognized automatically. Check ownership and commercial disclosures before labeling a page independent.
 - Use **Inspect as source** or **Inspect as competitor** to read the selected public pages. Review the selection first. A new research scan replaces earlier scan results and clears its optional model review.
 - To compare search with generation, paste up to ten ordered organic Google URLs from the same question and record market, language and date. Shortlist compares exact normalized URLs, ranks and unique domains. No query goes to Google. Different parameters can hide a URL match. Shared results cannot establish the assistant’s retrieval path.
 - Choose **Plan a page change**. Select the exact supporting passages and write one proposed edit. Retain units, qualifications and a source. Numeric and quotation checks detect some discrepancies. Human review is still necessary. The editor stores a snapshot of the selected passages with this reply. Deleting the answer also deletes its proposed change and organic comparison.

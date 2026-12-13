@@ -346,6 +346,7 @@ function latest(answers: Answer[]) {
       a.engine,
       a.search_setting ?? (a.mode === "web" ? "on" : "unknown"),
       a.context ?? "",
+      a.identity_key ?? "",
       a.brand.toLowerCase(),
       a.intent,
       a.prompt,

@@ -7,7 +7,7 @@ from threading import BoundedSemaphore
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import answers, benchmark, catalog, geo, optimization, research, robots, storage
+from . import answers, benchmark, catalog, geo, identity, optimization, research, robots, storage
 from .audit import Brief, audit
 from .example import example, geo_example
 from .feed import FeedRow
@@ -29,15 +29,18 @@ def _capacity():
 
 
 def _present(report):
+    projected = identity.project(report["answers"], report.get("identity"))
     return {
         **report,
         "feed_warnings": catalog.discrepancies(report, report["feed"]) if report.get("feed") else [],
-        "metrics": benchmark.metrics(report["answers"]),
+        "answers": projected,
+        "metrics": benchmark.metrics(projected, report.get("source_notes")),
         "rounds": geo.rounds(report),
         "coverage_version": geo.key(
             [
                 report.get("benchmark"),
-                report.get("research", {}).get("id"),
+                (report.get("research") or {}).get("id"),
+                report.get("identity"),
                 [a["id"] for a in report["answers"]],
             ]
         ),
@@ -94,7 +97,15 @@ def create(brief: Brief):
             raise HTTPException(422, "Choose a previous audit of this same URL.")
     with _capacity():
         try:
-            return _present(storage.save(audit(brief)))
+            fresh = audit(brief)
+            if (
+                brief.previous_id
+                and fresh["url"]
+                and fresh["url"] == previous["url"]
+                and previous.get("identity")
+            ):
+                fresh["identity"] = previous["identity"]
+            return _present(storage.save(fresh))
         except InvalidURL as exc:
             raise HTTPException(422, str(exc)) from exc
         except ReadError as exc:
@@ -163,9 +174,19 @@ def _add(original, observations):
     # A long provider request belongs to the round in which it was issued.
     for answer in observations:
         answer["round_id"] = geo.active(original)
-    return _required(
-        storage.update(original["id"], lambda r: r.update(answers=observations[::-1] + r["answers"]))
-    )
+
+    def append(report):
+        _check_peers(report, observations)
+        report["answers"] = observations[::-1] + report["answers"]
+
+    return _required(storage.update(original["id"], append))
+
+
+def _check_peers(report, rows):
+    try:
+        identity.validate_names(report.get("identity"), rows)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.post("/audits/{audit_id}/answers")
@@ -183,6 +204,7 @@ def search(audit_id: str, body: answers.SearchQuestion):
             else:
                 live_answer = answers.live_answer
             original = _saved(audit_id)
+            _check_peers(original, [body.model_dump()])
             return _add(original, [live_answer(body, original["url"])])
         except answers.SearchUnavailable as exc:
             raise HTTPException(503, str(exc)) from exc
@@ -267,7 +289,11 @@ def interpret(audit_id: str):
 
 @router.put("/audits/{audit_id}/benchmark")
 def plan(audit_id: str, body: benchmark.Plan):
-    return _required(storage.update(audit_id, lambda r: r.update(benchmark=body.model_dump())))
+    def store(report):
+        _check_peers(report, [body.model_dump()])
+        report["benchmark"] = body.model_dump()
+
+    return _required(storage.update(audit_id, store))
 
 
 @router.post("/audits/{audit_id}/import")
@@ -280,6 +306,25 @@ def attach_samples(audit_id: str, body: benchmark.Samples):
 def new_round(audit_id: str, body: geo.Round):
     try:
         return _required(storage.update(audit_id, lambda r: geo.begin(r, body)))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/audits/{audit_id}/identity/preview")
+def preview_identity(audit_id: str, body: identity.Profile):
+    raw = storage.get(audit_id)
+    if raw is None:
+        raise HTTPException(404, "This report is unavailable.")
+    try:
+        return identity.preview(raw, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.put("/audits/{audit_id}/identity")
+def save_identity(audit_id: str, body: identity.Apply):
+    try:
+        return _required(storage.update(audit_id, lambda r: identity.apply(r, body)))
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 

@@ -134,7 +134,17 @@ def suggestions(report: dict) -> list[dict]:
 def _overlap(groups: dict) -> list[dict]:
     """Descriptive URL/domain Jaccard on matched observations with known source lists."""
     pairs = defaultdict(dict)
-    for (collection, provider, engine, mode, brand, peers, setting, context), rows in groups.items():
+    for (
+        collection,
+        provider,
+        engine,
+        mode,
+        brand,
+        peers,
+        setting,
+        context,
+        identity,
+    ), rows in groups.items():
         for row in rows:
             key = (
                 collection,
@@ -146,6 +156,7 @@ def _overlap(groups: dict) -> list[dict]:
                 mode,
                 setting,
                 context,
+                identity,
             )
             channel = (provider, engine)
             # History is newest first. An unanswered citation question in a
@@ -175,7 +186,7 @@ def _overlap(groups: dict) -> list[dict]:
     return out
 
 
-def metrics(answers: list[dict]) -> dict:
+def metrics(answers: list[dict], source_notes: dict | None = None) -> dict:
     """Share = brand-present responses / all brand-present pairs in a fixed watchlist.
 
     This is a property of the collected replies. It is not a market-share estimate.
@@ -200,10 +211,21 @@ def metrics(answers: list[dict]) -> dict:
             tuple(sorted(n.casefold() for n in a["competitors"])),
             a.get("search_setting", "on" if a["mode"] == "web" else "unknown"),
             a.get("context", ""),
+            a.get("identity_key", ""),
         )
         groups[key].append(a)
     summaries = []
-    for (collection, provider, engine, mode, brand, peers, setting, context), group in groups.items():
+    for (
+        collection,
+        provider,
+        engine,
+        mode,
+        brand,
+        peers,
+        setting,
+        context,
+        identity,
+    ), group in groups.items():
         name = group[0]["brand"]
         names = [name, *group[0]["competitors"]]
         hits = Counter()
@@ -238,11 +260,11 @@ def metrics(answers: list[dict]) -> dict:
             breakdown.append({"segment": segment, "intent": intent, **geo.counts(samples)})
         summaries.append(
             {
-                "key": geo.key((provider, engine, mode, brand, peers, setting, context)),
+                "key": geo.key((provider, engine, mode, brand, peers, setting, context, identity)),
                 "round_id": collection,
                 "search_setting": setting,
                 "context": context,
-                **geo.breakdown(group),
+                **geo.breakdown(group, source_notes),
                 "brand": name,
                 "provider": provider,
                 "mode": mode,

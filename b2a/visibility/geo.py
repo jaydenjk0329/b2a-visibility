@@ -83,7 +83,45 @@ def counts(rows: list[dict]) -> dict:
     }
 
 
-def breakdown(rows: list[dict]) -> dict:
+def source_mix(rows: list[dict], notes: dict) -> dict:
+    """One hit per source type per reply. An unclassified URL never implies independent coverage."""
+    by_role = defaultdict(list)
+    urls, labeled = set(), set()
+    pending = Counter()
+    linked = 0
+    for a in rows:
+        linked += bool(a["sources"])
+        seen = set()
+        for s in a["sources"]:
+            url = s["url"]
+            if s["group"] == "site":
+                role = "site"
+            else:
+                urls.add(url)
+                role = notes.get(url, {}).get("role") or (
+                    "community" if s["group"] == "community" else "unknown"
+                )
+                if url in notes and role != "unknown":
+                    labeled.add(url)
+                if role == "unknown":
+                    pending[url] += 1
+            if role not in seen:
+                seen.add(role)
+                by_role[role].append(a["id"])
+    return {
+        "samples": len(rows),
+        "linked": linked,
+        "outside": len(urls),
+        "labeled": len(labeled),
+        "roles": [
+            {"role": role, "answers": by_role[role]}
+            for role in sorted(by_role, key=lambda r: (-len(by_role[r]), r))
+        ],
+        "next_url": pending.most_common(1)[0][0] if pending else None,
+    }
+
+
+def breakdown(rows: list[dict], notes: dict | None = None) -> dict:
     questions, sources = defaultdict(list), defaultdict(list)
     for a in rows:
         questions[(a["prompt"], a["intent"], a.get("segment", ""))].append(a)
@@ -117,7 +155,13 @@ def breakdown(rows: list[dict]) -> dict:
         for host, examples in sources.items()
     ]
     hosts.sort(key=lambda s: (-len(s["answers"]), -s["misses"], s["domain"]))
-    return {"totals": counts(rows), "questions": detail, "hosts": hosts}
+    missed = [a for a in rows if not a["mentioned"] and any(a["competitors"].values())]
+    return {
+        "totals": counts(rows),
+        "questions": detail,
+        "hosts": hosts,
+        "source_mix": {"all": source_mix(rows, notes or {}), "competing": source_mix(missed, notes or {})},
+    }
 
 
 class Attribution(BaseModel):
@@ -128,6 +172,8 @@ class Attribution(BaseModel):
 
 
 def classify(report: dict, body: Attribution) -> None:
+    if domain(body.url) in report.get("identity", {}).get("domains", []):
+        raise ValueError("This site is listed as an additional official domain.")
     if not any(
         s["url"] == body.url and s["group"] != "site" for a in report["answers"] for s in a["sources"]
     ):

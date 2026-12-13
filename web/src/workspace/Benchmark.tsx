@@ -64,6 +64,10 @@ function exportAnswers(report: Report) {
       "round",
       "search_setting",
       "test_context",
+      "matched_aliases",
+      "prompted_by_settings",
+      "additional_site_links",
+      "brand_settings_key",
     ],
   ];
   for (const a of report.answers) {
@@ -95,6 +99,13 @@ function exportAnswers(report: Report) {
       roundName(report, a.round_id),
       a.search_setting ?? (a.mode === "web" ? "on" : "unknown"),
       a.context,
+      a.matched_aliases?.join(" | "),
+      a.prompted_by?.join(" | "),
+      a.sources
+        .filter((s) => s.declared)
+        .map((s) => s.url)
+        .join(" | "),
+      a.identity_key,
     ]);
   }
   download(
